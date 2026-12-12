@@ -96,7 +96,7 @@ export function Heart({ recipeId, name }: { recipeId: string; name: string }) {
   );
 }
 
-function RecipeCard({ recipe, plan }: { recipe: RecipeItem; plan?: { on: boolean; label: string; disabled: boolean; toggle: () => void } }) {
+export function RecipeCard({ recipe, plan }: { recipe: RecipeItem; plan?: { on: boolean; label: string; disabled: boolean; toggle: () => void } }) {
   return (
     <li className="recipe-card" data-recipe={recipe.id}>
       <a className="recipe" href={href(`/recipe/${encodeURIComponent(recipe.id)}`)}>

@@ -9,6 +9,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 
+import type { CmfItem, CmfPage } from "@/lib/cmf/cmf-page-types";
 import { AUTH_COOKIE_MAX_AGE_SECONDS, AUTH_COOKIE_NAME, readAuthToken } from "@/lib/core/auth";
 import type {
   CheckoutIssueApiResponse,
@@ -146,6 +147,7 @@ export function demoShop(state = new DemoState()) {
       }
       case "GET pages": {
         const pageId = q.get("pageId") ?? "";
+        if (pageId === DEMO_THEME_PAGE_ID) return ok<CategoryProductsApiResponse>({ title: null, products: [], sections: [], cmfPage: themePage() });
         const products = PRODUCTS.filter((p) => p.promoBadge || p.priceRanges).map(plainProduct);
         return ok<CategoryProductsApiResponse>({
           title: pageId === "basket-recommendations" ? "Niets vergeten?" : "",
@@ -293,6 +295,7 @@ function categoryTree(): RscPageModel {
         props: {
           items: [
             row("Acties", img("cat-acties"), "app.picnic://store/page;id=promo-page-root", "12 producten"),
+            row("Winterse klassiekers", img("cat-winter"), `app.picnic://store/page;id=${DEMO_THEME_PAGE_ID}`),
             { type: "section-title", title: "Alle categorieën" },
             ...L1_CATEGORIES.map((c) =>
               row(c.name, img(`l1-${c.id}`), `app.picnic://store/page;id=subcategory-page,category_id=${c.id}`)
@@ -584,6 +587,95 @@ function checkoutStatus(state: DemoState, transactionId: string | null): Json {
 }
 
 // ─── Recipes ──────────────────────────────────────────────────────────────────
+
+/** A theme page as Picnic's content engine (CMF) serves it, as picnic-api reads it. */
+export const DEMO_THEME_PAGE_ID = "theme-page-demo-winter";
+
+function themePage(): CmfPage {
+  const tile = (id: string): CmfItem => {
+    const p = productById(id)!;
+    return {
+      type: "product",
+      product: {
+        id: p.id,
+        name: p.name,
+        namePrefix: p.namePrefix,
+        brand: p.brand,
+        qualityCue: null,
+        imageId: p.imageId,
+        displayPrice: p.displayPrice,
+        originalPrice: p.originalPrice,
+        unitPrice: null,
+        comparisonPrice: null,
+        priceRanges: null,
+        unitQuantity: p.unitQuantity,
+        labels: p.promoBadge ? [{ position: "TOP", type: "PROMO", text: p.promoBadge.text }] : [],
+        isUnavailable: false,
+        numberOfOrders: null,
+      },
+    };
+  };
+  const recipe = (r: (typeof RECIPES)[number]): CmfItem => ({
+    type: "recipe",
+    recipe: {
+      id: r.id,
+      name: r.name,
+      imageType: null,
+      imageId: img(`recipe-${r.id.slice(-1)}`),
+      subtitle: null,
+      tags: [`${r.minutes} min`],
+      cookingTimeMinutes: r.minutes,
+    },
+  });
+  const deeplink = (pageId: string) => `app.picnic://store/page;id=${pageId}`;
+  return {
+    pageId: "theme-page-root",
+    tokens: {},
+    sections: [
+      {
+        id: "winter_title",
+        title: { text: "Stamppot & soep", deeplink: null, label: null, laurel: null, large: true },
+        blocks: [
+          { type: "text", id: "winter_intro", text: "Warm de week door met stamppot en soep.", fontSize: null, bold: false },
+          { type: "carousel", id: "winter_products", density: "regular", items: PRODUCTS.slice(0, 4).map((p) => tile(p.id)) },
+        ],
+      },
+      {
+        id: "winter_recipes_title",
+        title: { text: "Klaar in 30 min", deeplink: deeplink("meals-page-root"), label: null, laurel: null, large: false },
+        blocks: [{ type: "carousel", id: "winter_recipes", density: null, items: RECIPES.slice(0, 2).map(recipe) }],
+      },
+      { id: "", title: null, blocks: [{ type: "divider" }] },
+      {
+        id: "winter_more_title",
+        title: { text: "Snel naar", deeplink: null, label: { text: "Acties", colorScheme: "promo" }, laurel: null, large: false },
+        blocks: [
+          {
+            type: "list",
+            id: "winter_links",
+            density: null,
+            items: [
+              { type: "link", link: { id: "promos", title: "Alle acties", imageId: null, deeplink: deeplink("promo-page-root"), label: null, laurel: null } },
+              {
+                type: "card",
+                card: {
+                  id: "card",
+                  imageId: img("card-winter"),
+                  title: "Soep\nseizoen",
+                  subtitle: "Alles voor een pan soep",
+                  textColor: null,
+                  textPosition: "bottom",
+                  aspectRatio: null,
+                  deeplink: deeplink("subcategory-page,category_id=21001"),
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
 
 const recipeItem = (r: (typeof RECIPES)[number]): RecipeItem => ({
   id: r.id,
