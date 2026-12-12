@@ -869,7 +869,10 @@ describe("Picnic Desk in a browser", () => {
     await card.getByRole("button", { name: "Take Tofu naturel off the list" }).click();
     await card.getByRole("button", { name: "Rename" }).click();
     await card.getByLabel("Name of the list").fill("Basics");
+    // The page shows the change at once and saves it on the server after: reload once the server has it.
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/desk/lists") && r.request().method() === "PUT" && (r.request().postData() ?? "").includes('"Basics"'));
     await card.getByRole("button", { name: "Save" }).click();
+    await saved;
     await page.reload();
     const renamed = page.locator(".list-card").filter({ hasText: "Basics" });
     await renamed.getByText("1 product", { exact: false }).waitFor();
