@@ -247,6 +247,18 @@ button { cursor: pointer; }
 .group + .group { margin-top: 1.5rem; }
 .group h3 { margin: 0 0 .4rem; font-size: 1.05rem; }
 
+/* Theme pages (CMF): sections of products, recipes and labels that open pages. */
+.cmf-section > * + * { margin-top: .75rem; }
+.cmf-section h3 a { color: inherit; }
+.cmf-jump { display: inline-flex; align-items: center; gap: .5rem; }
+.cmf-jump > span { display: inline-flex; flex-direction: column; align-items: flex-start; gap: .1rem; }
+.cmf-jump .picture { flex: none; width: 2rem; height: 2rem; display: grid; place-items: center; overflow: hidden; border-radius: 3px; background: var(--shelf); font-size: .8rem; color: var(--soft); }
+.cmf-jump .picture img { width: 100%; height: 100%; object-fit: cover; }
+.cmf-jump .hint-inline { font-weight: 400; font-size: .875rem; }
+.cmf-text { margin: 0; }
+.cmf-divider { border: 0; border-top: 1px solid var(--soft); opacity: .4; }
+.cmf-box { padding: .75rem; border: 1px dashed var(--soft); border-radius: 4px; }
+
 /* ---------------------------------------------------------------- recipes */
 
 .recipe-filter {

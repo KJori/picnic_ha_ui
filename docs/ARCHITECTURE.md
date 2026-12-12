@@ -62,7 +62,8 @@ placed if a current delivery gained an order since the payment started.
 `src/ui` is a React app with the desk's own design (the shelf and the
 receipt, from 0.x), laid out for a wide screen rather than picnic-web's phone
 layout. It imports picnic-web's types, translations and pure helpers
-(deep-link routing, the RSC action resolver, the product tile mapper, PML
+(deep-link routing, the RSC action resolver, the product tile and recipe
+mappers, the CMF page types, PML
 markdown) so it reads the
 routes' answers the way picnic-web's own pages do. TypeScript checks it
 against those types.
