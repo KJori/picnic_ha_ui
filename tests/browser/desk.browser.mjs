@@ -228,6 +228,37 @@ describe("Picnic Desk in a browser", () => {
     await page.context().close();
   });
 
+  test("a theme page (Picnic's content engine): products, recipes and links that open pages", async () => {
+    const page = await openPage();
+    await signIn(page);
+    await page.locator(".views").getByRole("link", { name: "Categories" }).click();
+    await page.locator(".aisles").getByRole("link", { name: /Winterse klassiekers/ }).click();
+    // The sections in Picnic's order, each with its title.
+    await page.locator(".cmf-section > h3").first().waitFor();
+    assert.deepEqual(await page.locator(".cmf-section > h3").allTextContents(), ["Stamppot & soep", "Klaar in 30 min", "ActiesSnel naar"]);
+    await page.getByText("Warm de week door met stamppot en soep.").waitFor();
+    assert.equal(await page.locator(".aisle[aria-current=page]").textContent(), "Winterse klassiekers");
+    // Its products go in the basket like any other.
+    const bread = cell(page, "s1001");
+    await bread.locator(".more").click();
+    await line(page, "s1001").waitFor();
+    // Its recipes are recipe cards.
+    assert.equal(await page.locator(".cmf-section .recipe-card").count(), 2);
+    await shot(page, "02b-theme-page");
+    // Its links open the page they point to, routed as picnic-web routes Picnic's deep links.
+    await page.locator(".cmf-jump").filter({ hasText: "Soep seizoen" }).click();
+    await page.waitForURL(/#\/categories\/21001$/);
+    await cell(page, "s1001").waitFor();
+    await page.goBack();
+    await page.locator(".cmf-jump").filter({ hasText: "Alle acties" }).click();
+    await page.getByRole("heading", { name: "Offers" }).waitFor();
+    await page.goBack();
+    await page.getByRole("link", { name: "Klaar in 30 min" }).click();
+    await page.waitForURL(/#\/cookbook$/);
+    clean(page);
+    await page.context().close();
+  });
+
   test("shortcuts can be edited in place", async () => {
     const page = await openPage();
     await signIn(page);
@@ -563,6 +594,8 @@ describe("Picnic Desk in a browser", () => {
       await page.locator(".aisles .aisle").first().click();
       await page.locator(".aisle-shelf .products .product").first().waitFor();
       await check("categories");
+      await go("/pages?pageId=theme-page-demo-winter&title=Winterse%20klassiekers", ".cmf-section .products .product");
+      await check("theme page");
       await go("/search?q=tofu&product=s1004", "dialog[open] h2.name");
       await check("product page");
       await page.keyboard.press("Escape");
@@ -706,6 +739,7 @@ describe("Picnic Desk in a browser", () => {
         ["/search?q=tofu", ".products .product"],
         ["/search?q=tofu,brood", ".group"],
         ["/categories", ".aisles"],
+        ["/pages?pageId=theme-page-demo-winter&title=Winterse%20klassiekers", ".cmf-section .products .product"],
         ["/search?q=tofu&product=s1004", "dialog[open] h2.name"],
         ["/list", ".views"],
         ["/history", ".products .product, .hint"],
@@ -835,7 +869,10 @@ describe("Picnic Desk in a browser", () => {
     await card.getByRole("button", { name: "Take Tofu naturel off the list" }).click();
     await card.getByRole("button", { name: "Rename" }).click();
     await card.getByLabel("Name of the list").fill("Basics");
+    // The page shows the change at once and saves it on the server after: reload once the server has it.
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/desk/lists") && r.request().method() === "PUT" && (r.request().postData() ?? "").includes('"Basics"'));
     await card.getByRole("button", { name: "Save" }).click();
+    await saved;
     await page.reload();
     const renamed = page.locator(".list-card").filter({ hasText: "Basics" });
     await renamed.getByText("1 product", { exact: false }).waitFor();

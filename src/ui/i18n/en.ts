@@ -247,10 +247,17 @@ export const en: Translations = {
   comingSoon: "Coming soon",
 
   discoverTitle: "Discover",
+  discoverLoadError: "Could not load Discover.",
+  personalPromotionsRemaining: "Choose {count} more personal offers",
+  carouselPrevious: "Previous",
+  carouselNext: "Next",
+  seeAll: "See all",
+  showAll: "Show all",
+  showLess: "Show less",
+
   favoritesTitle: "Favourites",
   favoritesLoadError: "Could not load the favourites.",
   favoritesEmpty: "No favourites yet. Products you order show up here.",
-  favoritesShowAll: "Show all",
 
   promotionsTitle: "Offers",
   promotionsLoadError: "Could not load the offers.",

@@ -74,7 +74,9 @@ basket as a till receipt on the right.
 - **Categories**: Picnic's own aisles (and its offers) in a column on the
   left; a category's subcategories and products on the right. **Acties**
   opens Picnic's offers page: the products on offer, and a card for each offer
-  on several products that opens its products.
+  on several products that opens its products. Theme pages (seasonal pages,
+  meal kits) show their sections in Picnic's order: products, recipes, and
+  links that open the page they point to.
 - **Products**: click one for its page: pictures, description, allergens,
   ingredients, nutrition, "more for less" offers and similar products. The
   star saves a product under **Saved**. Under each product: its size and the

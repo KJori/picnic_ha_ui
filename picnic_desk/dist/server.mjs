@@ -127,7 +127,7 @@ var require_http_client = __commonJS({
         this.authKey = options?.authKey || null;
         this.url = options?.url || `https://storefront-prod.${this.countryCode.toLowerCase()}.picnicinternational.com/api/${this.apiVersion}`;
         this.deviceId = options?.deviceId || "3C417201548B2E3B";
-        this.agent = options?.agent || "30100;1.252.0-15626;";
+        this.agent = options?.agent || "30100;1.253.1-15633;";
         this.timeout = options?.timeout ?? 3e4;
       }
       get baseHeaders() {
@@ -221,96 +221,12 @@ var require_http_client = __commonJS({
   }
 });
 
-// node_modules/picnic-api/lib/domains/app/service.js
-var require_service = __commonJS({
-  "node_modules/picnic-api/lib/domains/app/service.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.AppService = void 0;
-    var AppService = class {
-      constructor(http, pages) {
-        this.http = http;
-        this.pages = pages;
-      }
-      /**
-       * Returns the bootstrap data; tab bar configuration, third-party SDK configs, and feature flags.
-       */
-      getBootstrapData() {
-        return this.http.sendRequest("GET", `/bootstrap`);
-      }
-      /**
-       * Returns a page by its page id, in the format Picnic serves it: a Fusion page, or for pages on
-       * Picnic's newer page platform an RSC page parsed into its components (see `RscPageContent`).
-       * The format depends on the page and the `x-picnic-agent` version, and Picnic is moving more
-       * pages to RSC, so check `format`. One request either way.
-       *
-       * Pages known to be RSC: `category-tree-root`, `subcategory-page?category_id=<id>`,
-       * `category-product-overview?category_id=<id>`, `promotion-category-page?category_id=<id>`,
-       * `profile-root`, `promo-page-root`, `promo-group-deep-dive?promo_group_id=<id>`,
-       * `search-page-results?search_term=<term>`, `search-page-index`, `meals-category-page`,
-       * `meals-category-group-page`, `unavailability-replacements-page-root`,
-       * `product-details-page-root?id=<selling_unit_id>` and some theme pages.
-       *
-       * Pages known to be Fusion: `home_page_root`, `purchases-page-root`, `meals-page-root`,
-       * `slot-selector-root`, `parcels-overview-page-root`,
-       * `selling-group-details-page?selling_group_id=<id>` and
-       * `parcel-tracking-page-root?parcel_id=<id>`.
-       * @param {string} pageId The page id, optionally with query params, e.g. `home_page_root`.
-       */
-      getPage(pageId) {
-        return this.pages.getPage(pageId);
-      }
-      /**
-       * Resolves a Picnic deeplink URL to its target resource.
-       * The app uses this to handle universal links and custom scheme URIs
-       * (e.g. URLs like `https://picnic.app/nl/deeplink/...`).
-       * @param {string} url The deeplink URL to resolve.
-       */
-      resolveDeeplink(url) {
-        return this.http.sendRequest("POST", `/deeplink/resolve`, { url }, { includePicnicHeaders: true });
-      }
-      /**
-       * Returns popup messages in the app (e.g. post-delivery satisfaction prompts,
-       * message bar notifications, order-confirmation cards).
-       * @param {MessageDisplayPosition[]} [displayPositions] Optional filter by display position(s).
-       */
-      getMessages(displayPositions) {
-        const query = displayPositions?.length ? `?${displayPositions.map((p) => `display_position=${encodeURIComponent(p)}`).join("&")}` : "";
-        return this.http.sendRequest("GET", `/messages${query}`, null, { includePicnicHeaders: true });
-      }
-    };
-    exports.AppService = AppService;
-  }
-});
-
-// node_modules/picnic-api/lib/errors/page-format-error.js
-var require_page_format_error = __commonJS({
-  "node_modules/picnic-api/lib/errors/page-format-error.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.UnexpectedPageFormatError = void 0;
-    exports.isUnexpectedPageFormatError = isUnexpectedPageFormatError;
-    var UnexpectedPageFormatError = class extends Error {
-      constructor(pageId, receivedFormat) {
-        super(`Page "${pageId}" was served as ${receivedFormat === "rsc" ? "an RSC payload instead of a Fusion page" : "a Fusion page instead of an RSC payload"}.`);
-        this.name = "UnexpectedPageFormatError";
-        this.pageId = pageId;
-        this.receivedFormat = receivedFormat;
-      }
-    };
-    exports.UnexpectedPageFormatError = UnexpectedPageFormatError;
-    function isUnexpectedPageFormatError(error2) {
-      return error2 instanceof UnexpectedPageFormatError;
-    }
-  }
-});
-
 // node_modules/picnic-api/lib/raw.js
 var require_raw = __commonJS({
   "node_modules/picnic-api/lib/raw.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
-    exports.asString = exports.asRecords = exports.asArray = exports.recordOf = exports.asRecord = exports.isRecord = void 0;
+    exports.asNumber = exports.asString = exports.asRecords = exports.asArray = exports.recordOf = exports.asRecord = exports.isRecord = void 0;
     var isRecord = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
     exports.isRecord = isRecord;
     var asRecord = (value) => (0, exports.isRecord)(value) ? value : null;
@@ -323,6 +239,8 @@ var require_raw = __commonJS({
     exports.asRecords = asRecords;
     var asString = (value) => typeof value === "string" && value !== "" ? value : null;
     exports.asString = asString;
+    var asNumber = (value) => typeof value === "number" ? value : null;
+    exports.asNumber = asNumber;
   }
 });
 
@@ -520,9 +438,11 @@ var require_lists = __commonJS({
     exports.extractRecipeOverview = extractRecipeOverview;
     exports.extractFusionRecipeCategory = extractFusionRecipeCategory;
     exports.extractFusionRecipeCategoryGroup = extractFusionRecipeCategoryGroup;
+    exports.readRscRecipeTile = readRscRecipeTile;
     exports.extractRecipeCategory = extractRecipeCategory;
     exports.extractRecipeCategoryGroup = extractRecipeCategoryGroup;
     var raw_1 = require_raw();
+    var rsc_1 = require_rsc();
     var pml_1 = require_pml();
     var RECIPE_SCHEMA2 = "iglu:tech.picnic.snowplow.analytics/recipe/jsonschema/";
     var AISLE_SCHEMA = "iglu:tech.picnic.snowplow.analytics/aisle/jsonschema/";
@@ -678,16 +598,6 @@ var require_lists = __commonJS({
       });
       return { name, title: headerTitle(page) ?? name, categories };
     }
-    function findRscNode(nodes, component) {
-      for (const node of nodes) {
-        if (node.component === component)
-          return node;
-        const found = findRscNode(node.children, component);
-        if (found)
-          return found;
-      }
-      return null;
-    }
     function readRscRecipeTile(item) {
       const tile = (0, raw_1.asRecord)(item);
       const id = (0, raw_1.asString)(tile?.id);
@@ -706,15 +616,15 @@ var require_lists = __commonJS({
       };
     }
     function extractRecipeCategory(categoryId, content) {
-      const items = findRscNode(content.nodes, "vertical-list")?.props.items;
+      const items = (0, rsc_1.findRscNode)(content.nodes, "vertical-list")?.props.items;
       return {
         id: categoryId,
-        title: (0, raw_1.asString)(findRscNode(content.nodes, "page-header")?.props.title) ?? "",
+        title: (0, raw_1.asString)((0, rsc_1.findRscNode)(content.nodes, "page-header")?.props.title) ?? "",
         recipes: (Array.isArray(items) ? items : []).flatMap((item) => readRscRecipeTile(item) ?? [])
       };
     }
     function extractRecipeCategoryGroup(name, content) {
-      const list = findRscNode(content.nodes, "category-list");
+      const list = (0, rsc_1.findRscNode)(content.nodes, "category-list");
       const items = list?.props.items;
       return {
         name,
@@ -824,16 +734,20 @@ var require_tiles = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.isFusionProductTile = void 0;
+    exports.isProductTile = isProductTile2;
     exports.readFusionProductTile = readFusionProductTile;
     exports.collectFusionProductTiles = collectFusionProductTiles;
     var raw_1 = require_raw();
     var pml_1 = require_pml();
     var comparison_price_1 = require_comparison_price();
-    var asNumber = (value) => typeof value === "number" ? value : null;
     var PROMOTION_SCHEMA = "iglu:tech.picnic.snowplow.analytics/promotion/";
     var UNAVAILABILITY_SCHEMA = /\/unavailability\/jsonschema\//;
     var LABEL_CONTAINER_ID = "selling-unit-label-container";
     var SYMBOL_FONT = "PicnicSymbols";
+    function isProductTile2(value) {
+      const tile = (0, raw_1.recordOf)(value);
+      return typeof tile.id === "string" && typeof tile.name === "string" && typeof tile.displayPrice === "number";
+    }
     var isFusionProductTile = (node) => node.type === "PML" && (0, raw_1.recordOf)(node.content).type === "SELLING_UNIT_TILE";
     exports.isFusionProductTile = isFusionProductTile;
     function readFusionProductTile(tile) {
@@ -847,13 +761,13 @@ var require_tiles = __commonJS({
       const info = readInfoColumn(tile.pml, unitQuantity);
       const priceRanges = (0, raw_1.asArray)(unit.price_ranges).flatMap((value) => {
         const range = (0, raw_1.recordOf)(value);
-        const price = asNumber(range.price);
-        const fromQuantity = asNumber(range.from_quantity);
+        const price = (0, raw_1.asNumber)(range.price);
+        const fromQuantity = (0, raw_1.asNumber)(range.from_quantity);
         return price !== null && fromQuantity !== null ? [{ price, from_quantity: fromQuantity }] : [];
       });
       const promotionLabel = (0, raw_1.asString)(promotion.promotion_label);
-      const displayPrice = asNumber(unit.display_price) ?? 0;
-      const deposit = asNumber(unit.deposit);
+      const displayPrice = (0, raw_1.asNumber)(unit.display_price) ?? 0;
+      const deposit = (0, raw_1.asNumber)(unit.deposit);
       return {
         id,
         name: info.name ?? catalogName,
@@ -862,7 +776,7 @@ var require_tiles = __commonJS({
         qualityCue: info.qualityCue,
         imageId: (0, raw_1.asString)(unit.image_id),
         displayPrice,
-        originalPrice: promotion.show_strikethrough_price === true ? asNumber(promotion.strikethrough_price) : null,
+        originalPrice: promotion.show_strikethrough_price === true ? (0, raw_1.asNumber)(promotion.strikethrough_price) : null,
         unitPrice: null,
         comparisonPrice: (0, comparison_price_1.getComparisonPrice)(displayPrice, unitQuantity, priceRanges),
         // One tier means the price doesn't depend on the quantity.
@@ -952,14 +866,13 @@ var require_search = __commonJS({
     var tiles_1 = require_tiles();
     var comparison_price_1 = require_comparison_price();
     var LABEL_POSITIONS = ["topLeft", "topRight", "middleLeft", "bottomLeft"];
-    var asNumber = (value) => typeof value === "number" ? value : null;
     var toCents2 = (value) => typeof value === "number" ? Math.round(value * 100) : null;
     exports.toCents = toCents2;
     function readRscPriceRanges(priceRanges) {
       return (0, raw_1.asArray)(priceRanges).flatMap((value) => {
         const range = (0, raw_1.recordOf)(value);
-        const price = asNumber(range.price);
-        const fromQuantity = asNumber(range.fromQuantity);
+        const price = (0, raw_1.asNumber)(range.price);
+        const fromQuantity = (0, raw_1.asNumber)(range.fromQuantity);
         return price !== null && fromQuantity !== null ? [{ price, from_quantity: fromQuantity }] : [];
       }).sort((a, b) => a.from_quantity - b.from_quantity);
     }
@@ -1026,7 +939,7 @@ var require_search = __commonJS({
       const labels = (0, raw_1.recordOf)(tile.labels);
       const displayPrice = (0, exports.toCents)(price.priceValue) ?? priceRanges[0]?.price ?? 0;
       const unitQuantity = (0, raw_1.asArray)(tile.suffixes).map(raw_1.recordOf).filter((suffix) => suffix.type === "TEXT").flatMap((suffix) => (0, raw_1.asString)(suffix.text) ?? []).join(TILE_SUFFIX_SEPARATOR);
-      const deposit = asNumber((0, raw_1.recordOf)((0, raw_1.recordOf)(tile.interaction).context).deposit);
+      const deposit = (0, raw_1.asNumber)((0, raw_1.recordOf)((0, raw_1.recordOf)(tile.interaction).context).deposit);
       return {
         id,
         name,
@@ -1045,7 +958,7 @@ var require_search = __commonJS({
           return { position, type: (0, raw_1.asString)(label.type), text: (0, raw_1.asString)(label.labelText) };
         })),
         isUnavailable: tile.unavailability !== null && tile.unavailability !== void 0,
-        numberOfOrders: asNumber(tile.numberOfOrders),
+        numberOfOrders: (0, raw_1.asNumber)(tile.numberOfOrders),
         ...deposit !== null && { deposit }
       };
     }
@@ -1385,6 +1298,373 @@ var require_rsc = __commonJS({
   }
 });
 
+// node_modules/picnic-api/lib/pages/cmf.js
+var require_cmf = __commonJS({
+  "node_modules/picnic-api/lib/pages/cmf.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.isCmfPage = void 0;
+    exports.collectCmfEffects = collectCmfEffects;
+    var raw_1 = require_raw();
+    var rsc_1 = require_rsc();
+    var STREAMING_DATA_COLLECTOR = "streaming-data-collector";
+    var CMF_EFFECT_LIST = "cmf-effect-chunk-list";
+    var isCmfPage = (content) => (0, rsc_1.findRscNode)(content.nodes, CMF_EFFECT_LIST) !== null;
+    exports.isCmfPage = isCmfPage;
+    function collectCmfEffects(content) {
+      const effects = [];
+      const visit = (nodes) => {
+        for (const node of nodes) {
+          if (node.component === STREAMING_DATA_COLLECTOR && Array.isArray(node.props.data)) {
+            for (const entry of node.props.data) {
+              if (!(0, raw_1.isRecord)(entry) || entry.type !== "RESOLVED" || !(0, raw_1.isRecord)(entry.component))
+                continue;
+              effects.push({ index: typeof entry.componentIndex === "number" ? entry.componentIndex : effects.length, component: entry.component });
+            }
+          }
+          visit(node.children);
+        }
+      };
+      visit(content.nodes);
+      return effects.sort((a, b) => a.index - b.index).map(({ component }) => component);
+    }
+  }
+});
+
+// node_modules/picnic-api/lib/domains/catalog/promotion-group.js
+var require_promotion_group = __commonJS({
+  "node_modules/picnic-api/lib/domains/catalog/promotion-group.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.promotionGroupIdOf = void 0;
+    exports.readRscGroup = readRscGroup;
+    var raw_1 = require_raw();
+    var PROMOTION_GROUP_ID = /[;,]promo_group_id=([^,&;]+)/;
+    var promotionGroupIdOf = (deeplink) => PROMOTION_GROUP_ID.exec(deeplink ?? "")?.[1] ?? null;
+    exports.promotionGroupIdOf = promotionGroupIdOf;
+    function readRscGroup(item) {
+      if (item.type !== "promo-group-list-item")
+        return null;
+      const id = (0, exports.promotionGroupIdOf)((0, raw_1.asString)(item.deeplink));
+      const name = (0, raw_1.asString)(item.title)?.trim();
+      if (!id || !name)
+        return null;
+      const accessibilityLabel = (0, raw_1.asString)(item.accessibilityLabel);
+      const label = (0, raw_1.asString)((0, raw_1.recordOf)(item.badge).text) ?? (accessibilityLabel?.startsWith(`${name} `) ? accessibilityLabel.slice(name.length + 1).trim() || null : null);
+      return { id, name, example: (0, raw_1.asString)(item.subtitle)?.trim() || null, label };
+    }
+  }
+});
+
+// node_modules/picnic-api/lib/domains/app/cmf-page.js
+var require_cmf_page = __commonJS({
+  "node_modules/picnic-api/lib/domains/app/cmf-page.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.extractCmfPage = extractCmfPage;
+    exports.readCmfSections = readCmfSections;
+    var raw_1 = require_raw();
+    var cmf_1 = require_cmf();
+    var pml_1 = require_pml();
+    var promotion_group_1 = require_promotion_group();
+    var tiles_1 = require_tiles();
+    var lists_1 = require_lists();
+    var kindOf = (effect) => (0, raw_1.asString)(effect.effect_template_name) ?? (0, raw_1.asString)(effect.type);
+    function extractCmfPage(content) {
+      if (!(0, cmf_1.isCmfPage)(content))
+        return null;
+      return { pageId: content.pageId, tokens: content.tokens, sections: readCmfSections(content).map(({ section }) => section) };
+    }
+    function readCmfSections(content) {
+      const sections = [];
+      readEffects((0, cmf_1.collectCmfEffects)(content), sections, null);
+      return sections.filter(({ section }) => section.blocks.length > 0);
+    }
+    function readEffects(effects, sections, layout) {
+      let current = null;
+      for (const effect of effects) {
+        const kind = kindOf(effect);
+        if (kind === "section-title") {
+          current = { id: (0, raw_1.asString)(effect.id) ?? "", title: readTitle(effect), blocks: [] };
+          sections.push({ layout, section: current });
+        } else if (kind === "PAGE_LAYOUT") {
+          readEffects((0, raw_1.asRecords)(effect.items), sections, layout ?? { id: (0, raw_1.asString)(effect.id) ?? "" });
+          current = null;
+        } else if (kind === "LOYALTY_POINTS_TRACKER") {
+          const header = (0, raw_1.recordOf)(effect.header);
+          sections.push({ layout, section: { id: (0, raw_1.asString)(header.id) ?? "", title: readTitle(header), blocks: [readLoyaltyTracker(effect)] } });
+          current = null;
+        } else {
+          const block = readBlock(effect);
+          if (!block)
+            continue;
+          if (!current) {
+            current = { id: "id" in block ? block.id : "", title: null, blocks: [] };
+            sections.push({ layout, section: current });
+          }
+          current.blocks.push(block);
+        }
+      }
+    }
+    function readTitle(item) {
+      const text3 = (0, raw_1.asString)(item.title);
+      if (!text3)
+        return null;
+      const slots2 = (0, raw_1.recordOf)(item.slots);
+      const slotPart = (slot2, type) => (0, raw_1.asRecords)(slots2[slot2]).find((part) => part.type === type);
+      const label = slotPart("leading", "LABEL");
+      const labelText = (0, raw_1.asString)(label?.text);
+      return {
+        text: text3,
+        deeplink: (0, raw_1.asString)((0, raw_1.recordOf)(item.navigation).deeplink) ?? deeplinkOf(item, "titlePress"),
+        label: labelText ? { text: labelText, colorScheme: (0, raw_1.asString)(label?.colorScheme) } : null,
+        laurel: (0, raw_1.asString)(slotPart("trailing", "LAUREL_LEAF")?.text),
+        large: item.variant === "LARGE"
+      };
+    }
+    function readBlock(effect) {
+      const id = (0, raw_1.asString)(effect.id) ?? "";
+      const kind = kindOf(effect);
+      switch (kind) {
+        case "CAROUSEL":
+        case "LIST": {
+          const items = readItems(effect.items);
+          if (items.length === 0)
+            return null;
+          return { type: kind === "CAROUSEL" ? "carousel" : "list", id, density: (0, raw_1.asString)(effect.density), items };
+        }
+        case "TEXT_BLOCK": {
+          const markdown = (0, raw_1.asString)(effect.markdown) ?? "";
+          const text3 = (0, pml_1.cleanMarkdown)(markdown);
+          return text3 ? { type: "text", id, text: text3, fontSize: (0, raw_1.asNumber)(effect.font_size), bold: isAllBold(markdown) } : null;
+        }
+        case "DIVIDER":
+          return { type: "divider" };
+        case "PROMOBOX":
+          return readPersonalPromotions(effect, id);
+        default:
+          return null;
+      }
+    }
+    function readItems(value) {
+      return (0, raw_1.asArray)(value).flatMap((item) => {
+        if ((0, tiles_1.isProductTile)(item))
+          return [{ type: "product", product: item }];
+        const record = (0, raw_1.asRecord)(item);
+        if (!record)
+          return [];
+        switch (record.type) {
+          case "selling-group": {
+            const recipe = (0, lists_1.readRscRecipeTile)(record);
+            return recipe ? [{ type: "recipe", recipe }] : [];
+          }
+          case "campaign": {
+            const card = readCard(record);
+            return card ? [{ type: "card", card }] : [];
+          }
+          case "list-item": {
+            const link = readLink(record);
+            return link ? [{ type: "link", link }] : [];
+          }
+          case "promo-group-list-item": {
+            const group = (0, promotion_group_1.readRscGroup)(record);
+            return group ? [{ type: "promotionGroup", group }] : [];
+          }
+          case "more":
+            return [{ type: "more", more: readMoreTile(record) }];
+          default:
+            return [];
+        }
+      });
+    }
+    function readCard(item) {
+      const imageId = (0, raw_1.asString)(item.imageId);
+      if (!imageId)
+        return null;
+      const title = (0, raw_1.asString)(item.title);
+      const subtitle = (0, raw_1.asString)(item.subtitle);
+      return {
+        id: (0, raw_1.asString)(item.id) ?? imageId,
+        imageId,
+        title: (0, pml_1.stripColorTags)(title ?? "") || null,
+        subtitle: (0, pml_1.stripColorTags)(subtitle ?? "") || null,
+        textColor: (0, pml_1.extractHighlightColor)(title ?? subtitle ?? ""),
+        textPosition: item.copyPlacement === "BOTTOM" ? "bottom" : "top",
+        aspectRatio: readAspectRatio((0, raw_1.asString)(item.aspectRatio)),
+        deeplink: (0, raw_1.asString)(item.deeplink) ?? deeplinkOf(item, "cardPress")
+      };
+    }
+    function isAllBold(markdown) {
+      return /^\*\*[^*]+\*\*$/.test((0, pml_1.stripColorTags)(markdown).trim());
+    }
+    function readAspectRatio(ratio) {
+      const [width, height] = (ratio ?? "").split(":").map(Number);
+      return width > 0 && height > 0 ? width / height : null;
+    }
+    function readLink(item) {
+      const title = (0, raw_1.asString)(item.title);
+      if (!title)
+        return null;
+      const label = (0, raw_1.recordOf)(item.label);
+      const labelText = (0, raw_1.asString)(label.title);
+      return {
+        id: (0, raw_1.asString)(item.id) ?? title,
+        title,
+        imageId: (0, raw_1.asString)(item.image),
+        deeplink: (0, raw_1.asString)(item.deeplink) ?? deeplinkOf(item, "rowPress"),
+        label: labelText ? { text: labelText, backgroundColor: (0, raw_1.asString)(label.backgroundColor), textColor: (0, raw_1.asString)(label.textColor) } : null,
+        laurel: (0, raw_1.asString)((0, raw_1.recordOf)(item.laurelLeaf).text)
+      };
+    }
+    function readMoreTile(item) {
+      return {
+        id: (0, raw_1.asString)(item.id) ?? "",
+        text: (0, raw_1.asString)(item.text),
+        deeplink: deeplinkOf(item, "tilePress"),
+        imageIds: (0, raw_1.asRecords)(item.previewItems).flatMap((preview) => (0, raw_1.asString)(preview.imageId) ?? []),
+        totalCount: (0, raw_1.asNumber)(item.totalItemsCount)
+      };
+    }
+    function readPersonalPromotions(effect, id) {
+      const items = readItems(effect.items);
+      if (items.length === 0)
+        return null;
+      return {
+        type: "personalPromotions",
+        id,
+        title: (0, raw_1.asString)(effect.title) ?? "",
+        deeplink: (0, raw_1.asString)(effect.deeplink),
+        remaining: (0, raw_1.asNumber)((0, raw_1.recordOf)(effect.activationSnapshot).remainingActivations),
+        max: (0, raw_1.asNumber)((0, raw_1.recordOf)(effect.counter).maxActivations),
+        items
+      };
+    }
+    function readLoyaltyTracker(effect) {
+      const viewModel = (0, raw_1.recordOf)(effect.viewModel);
+      const headline = (0, raw_1.recordOf)(viewModel.headline);
+      const pointsLabel = (0, raw_1.recordOf)(viewModel.pointsLabel);
+      const footer2 = (0, raw_1.recordOf)(viewModel.footer);
+      const footerMessage = (0, raw_1.asString)(footer2.message);
+      return {
+        type: "loyaltyTracker",
+        backgroundImageId: (0, raw_1.asString)(viewModel.backgroundImageId),
+        headline: { prefix: (0, raw_1.asString)(headline.prefix) ?? "", highlight: (0, raw_1.asString)(headline.highlight) ?? "" },
+        points: (0, raw_1.asNumber)(viewModel.points),
+        pointsLabel: { prefix: (0, raw_1.asString)(pointsLabel.prefix) ?? "", suffix: (0, raw_1.asString)(pointsLabel.suffix) ?? "" },
+        footer: footerMessage ? { message: footerMessage, iconImageId: (0, raw_1.asString)(footer2.iconImageId) } : null
+      };
+    }
+    function deeplinkOf(item, slot2) {
+      const actions = (0, raw_1.asRecords)((0, raw_1.recordOf)((0, raw_1.recordOf)((0, raw_1.recordOf)(item.interaction).slots)[slot2]).actions);
+      const action = actions.find((candidate) => candidate.type === "open-deeplink");
+      return (0, raw_1.asString)((0, raw_1.recordOf)(action?.payload).deeplink);
+    }
+  }
+});
+
+// node_modules/picnic-api/lib/domains/app/service.js
+var require_service = __commonJS({
+  "node_modules/picnic-api/lib/domains/app/service.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.AppService = void 0;
+    var cmf_page_1 = require_cmf_page();
+    var HOME_PAGE_ID = "home_page_root";
+    var AppService = class {
+      constructor(http, pages) {
+        this.http = http;
+        this.pages = pages;
+      }
+      /**
+       * Returns the bootstrap data; tab bar configuration, third-party SDK configs, and feature flags.
+       */
+      getBootstrapData() {
+        return this.http.sendRequest("GET", `/bootstrap`);
+      }
+      /**
+       * Returns a page by its page id, in the format Picnic serves it: a Fusion page, or for pages on
+       * Picnic's newer page platform an RSC page parsed into its components (see `RscPageContent`).
+       * The format depends on the page and the `x-picnic-agent` version, and Picnic is moving more
+       * pages to RSC, so check `format`. One request either way.
+       *
+       * Pages known to be RSC: `home_page_root`, `category-tree-root`, `subcategory-page?category_id=<id>`,
+       * `category-product-overview?category_id=<id>`, `promotion-category-page?category_id=<id>`,
+       * `profile-root`, `promo-page-root`, `promo-group-deep-dive?promo_group_id=<id>`,
+       * `search-page-results?search_term=<term>`, `search-page-index`, `meals-category-page`,
+       * `meals-category-group-page`, `basket-recommendations-root`,
+       * `unavailability-replacements-page-root`, `product-details-page-root?id=<selling_unit_id>`
+       * and most theme pages.
+       *
+       * Of these, `home_page_root`, `promo-page-root`, the theme pages and pages such as
+       * `nl-stats-2026` are CMF pages: their content is data that one client component renders, not a
+       * tree of components. `getHomePage` and `catalog.getProductPage` read them into a {@link CmfPage}.
+       *
+       * Pages known to be Fusion: `purchases-page-root`, `meals-page-root`, `cookbook-page-content`,
+       * `slot-selector-root`, `parcels-overview-page-root`, `aisle-deep-dive?aisle_id=<id>`,
+       * `selling-group-details-page?selling_group_id=<id>` and
+       * `parcel-tracking-page-root?parcel_id=<id>`.
+       * @param {string} pageId The page id, optionally with query params, e.g. `purchases-page-root`.
+       */
+      getPage(pageId) {
+        return this.pages.getPage(pageId);
+      }
+      /**
+       * Returns the home page as the app's "Ontdek" tab shows it (`home_page_root`): the sections Picnic
+       * picks for the customer, such as campaign cards, rows of products and recipes, the loyalty points
+       * card, the personal promotions and the shortcuts. The page is a CMF page (see {@link CmfPage}).
+       * @throws {UnexpectedPageFormatError} When Picnic serves the page as a Fusion page.
+       */
+      async getHomePage() {
+        const page = (0, cmf_page_1.extractCmfPage)(await this.pages.getRscContent(HOME_PAGE_ID));
+        if (!page)
+          throw new Error(`Page "${HOME_PAGE_ID}" is an RSC page without CMF content.`);
+        return page;
+      }
+      /**
+       * Resolves a Picnic deeplink URL to its target resource.
+       * The app uses this to handle universal links and custom scheme URIs
+       * (e.g. URLs like `https://picnic.app/nl/deeplink/...`).
+       * @param {string} url The deeplink URL to resolve.
+       */
+      resolveDeeplink(url) {
+        return this.http.sendRequest("POST", `/deeplink/resolve`, { url }, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns popup messages in the app (e.g. post-delivery satisfaction prompts,
+       * message bar notifications, order-confirmation cards).
+       * @param {MessageDisplayPosition[]} [displayPositions] Optional filter by display position(s).
+       */
+      getMessages(displayPositions) {
+        const query = displayPositions?.length ? `?${displayPositions.map((p) => `display_position=${encodeURIComponent(p)}`).join("&")}` : "";
+        return this.http.sendRequest("GET", `/messages${query}`, null, { includePicnicHeaders: true });
+      }
+    };
+    exports.AppService = AppService;
+  }
+});
+
+// node_modules/picnic-api/lib/errors/page-format-error.js
+var require_page_format_error = __commonJS({
+  "node_modules/picnic-api/lib/errors/page-format-error.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.UnexpectedPageFormatError = void 0;
+    exports.isUnexpectedPageFormatError = isUnexpectedPageFormatError;
+    var UnexpectedPageFormatError = class extends Error {
+      constructor(pageId, receivedFormat) {
+        super(`Page "${pageId}" was served as ${receivedFormat === "rsc" ? "an RSC payload instead of a Fusion page" : "a Fusion page instead of an RSC payload"}.`);
+        this.name = "UnexpectedPageFormatError";
+        this.pageId = pageId;
+        this.receivedFormat = receivedFormat;
+      }
+    };
+    exports.UnexpectedPageFormatError = UnexpectedPageFormatError;
+    function isUnexpectedPageFormatError(error2) {
+      return error2 instanceof UnexpectedPageFormatError;
+    }
+  }
+});
+
 // node_modules/picnic-api/lib/pages/page-client.js
 var require_page_client = __commonJS({
   "node_modules/picnic-api/lib/pages/page-client.js"(exports) {
@@ -1717,71 +1997,49 @@ var require_promotions = __commonJS({
     exports.extractRscPromotions = extractRscPromotions;
     exports.extractPromotions = extractPromotions;
     exports.extractPromotionGroup = extractPromotionGroup;
-    var raw_1 = require_raw();
+    var rsc_1 = require_rsc();
     var pml_1 = require_pml();
+    var cmf_page_1 = require_cmf_page();
+    var promotion_group_1 = require_promotion_group();
     var tiles_1 = require_tiles();
     var LAYOUT_CONTENT_ID_PREFIX = "campaign-page-layout-content";
-    var PROMOTION_GROUP_ID = /[;,]promo_group_id=([^,&;]+)/;
-    var STREAMING_DATA_COLLECTOR = "streaming-data-collector";
-    var SECTION_EFFECTS = /* @__PURE__ */ new Set(["PAGE_LAYOUT", "PROMOBOX"]);
     function extractRscPromotions(content) {
-      const effects = [];
-      const visit = (nodes) => {
-        for (const node of nodes) {
-          if (node.component === STREAMING_DATA_COLLECTOR && Array.isArray(node.props.data)) {
-            for (const entry of node.props.data.map(raw_1.recordOf)) {
-              if (entry.type !== "RESOLVED")
-                continue;
-              effects.push({
-                index: typeof entry.componentIndex === "number" ? entry.componentIndex : effects.length,
-                component: (0, raw_1.recordOf)(entry.component)
-              });
-            }
-          }
-          visit(node.children);
+      const sections = [];
+      const layouts = /* @__PURE__ */ new Map();
+      for (const { layout, section } of (0, cmf_page_1.readCmfSections)(content)) {
+        let target = layout ? layouts.get(layout) : void 0;
+        if (layout && !target) {
+          target = { id: layout.id, title: "", items: [] };
+          layouts.set(layout, target);
+          sections.push(target);
         }
-      };
-      visit(content.nodes);
-      const sections = effects.sort((a, b) => a.index - b.index).map(({ component }) => component).filter((component) => SECTION_EFFECTS.has(String(component.effect_template_name))).map(readRscSection).filter((section) => section.products.length > 0 || section.groups.length > 0);
-      return { sections };
+        if (target && !target.title)
+          target.title = section.title?.text ?? "";
+        for (const block of section.blocks) {
+          if (block.type === "personalPromotions")
+            sections.push({ id: block.id, title: block.title, items: block.items });
+          else if (target && (block.type === "carousel" || block.type === "list"))
+            target.items.push(...block.items);
+        }
+      }
+      return { sections: sections.map(readRscSection).filter((section) => section.products.length > 0 || section.groups.length > 0) };
     }
-    function readRscSection(component) {
-      const items = Array.isArray(component.items) ? component.items.map(raw_1.recordOf) : [];
-      const title = (0, raw_1.asString)(component.title) ?? (0, raw_1.asString)(items.find((item) => item.type === "section-title")?.title) ?? "";
+    function readRscSection({ id, title, items }) {
       const products = /* @__PURE__ */ new Map();
       const groups = /* @__PURE__ */ new Map();
-      const visit = (value) => {
-        if (Array.isArray(value))
-          return value.forEach(visit);
-        if (typeof value !== "object" || value === null)
-          return;
-        if (isProductTile2(value)) {
-          if (!products.has(value.id))
-            products.set(value.id, value);
-          return;
-        }
-        const group = readRscGroup(value);
-        if (group) {
-          const known = groups.get(group.id);
-          if (!known || group.label && !known.label)
-            groups.set(group.id, group);
-          return;
-        }
-        Object.values(value).forEach(visit);
-      };
-      visit(items);
-      return { id: (0, raw_1.asString)(component.id) ?? "", title, products: [...products.values()], groups: [...groups.values()] };
+      for (const item of items) {
+        if (item.type === "product" && !products.has(item.product.id))
+          products.set(item.product.id, item.product);
+        const group = item.type === "promotionGroup" ? item.group : item.type === "card" ? readCardGroup(item.card) : null;
+        const known = group ? groups.get(group.id) : void 0;
+        if (group && (!known || group.label && !known.label))
+          groups.set(group.id, group);
+      }
+      return { id, title, products: [...products.values()], groups: [...groups.values()] };
     }
-    function readRscGroup(item) {
-      if (item.type !== "promo-group-list-item" && item.type !== "campaign")
-        return null;
-      const id = PROMOTION_GROUP_ID.exec((0, raw_1.asString)(item.deeplink) ?? "")?.[1];
-      const name = (0, raw_1.asString)(item.title)?.trim();
-      if (!id || !name)
-        return null;
-      const accessibilityLabel = (0, raw_1.asString)(item.accessibilityLabel);
-      const label = (0, raw_1.asString)((0, raw_1.recordOf)(item.badge).text) ?? (accessibilityLabel?.startsWith(`${name} `) ? accessibilityLabel.slice(name.length + 1).trim() || null : null);
-      return { id, name, example: (0, raw_1.asString)(item.subtitle)?.trim() || null, label };
+    function readCardGroup(card) {
+      const id = (0, promotion_group_1.promotionGroupIdOf)(card.deeplink);
+      return id && card.title ? { id, name: card.title, example: card.subtitle, label: null } : null;
     }
     function extractPromotions(page) {
       const layout = (0, pml_1.findNodeByIdPrefix)(page, LAYOUT_CONTENT_ID_PREFIX);
@@ -1801,7 +2059,7 @@ var require_promotions = __commonJS({
       const groups = /* @__PURE__ */ new Map();
       (0, pml_1.walkNodes)(section, (node) => {
         const deeplink = (0, pml_1.analyticsContexts)(node).map((context) => context.data?.deeplink).find((link) => typeof link === "string" && link.includes("id=promo-group-deep-dive"));
-        const id = deeplink ? PROMOTION_GROUP_ID.exec(deeplink)?.[1] : void 0;
+        const id = (0, promotion_group_1.promotionGroupIdOf)(deeplink ?? null);
         if (!id)
           return;
         const isCard = typeof node.id === "string" && node.id.endsWith(id);
@@ -1826,24 +2084,13 @@ var require_promotions = __commonJS({
       return text3;
     }
     function extractPromotionGroup(groupId, content) {
-      const props = findRscNode(content.nodes, "promo-deep-dive-content")?.props ?? {};
+      const props = (0, rsc_1.findRscNode)(content.nodes, "promo-deep-dive-content")?.props ?? {};
       const tiles = Array.isArray(props.sellableTiles) ? props.sellableTiles : [];
       return {
         id: groupId,
         name: typeof props.name === "string" ? props.name : "",
-        products: tiles.filter(isProductTile2)
+        products: tiles.filter(tiles_1.isProductTile)
       };
-    }
-    var isProductTile2 = (item) => typeof item === "object" && item !== null && typeof item.id === "string" && typeof item.displayPrice === "number";
-    function findRscNode(nodes, component) {
-      for (const node of nodes) {
-        if (node.component === component)
-          return node;
-        const found = findRscNode(node.children, component);
-        if (found)
-          return found;
-      }
-      return null;
     }
   }
 });
@@ -1979,6 +2226,7 @@ var require_product = __commonJS({
     var product_not_found_error_1 = require_product_not_found_error();
     var comparison_price_1 = require_comparison_price();
     var nutrition_1 = require_nutrition();
+    var tiles_1 = require_tiles();
     var search_1 = require_search();
     var pml_1 = require_pml();
     var DEFAULT_MAX_COUNT3 = 99;
@@ -2176,7 +2424,6 @@ var require_product = __commonJS({
         ...Array.isArray(u.price_ranges) ? { priceRanges: u.price_ranges } : {}
       }));
     }
-    var asNumber = (value) => typeof value === "number" ? value : null;
     var RSC_COPY = {
       NL: { organic: "Biologisch", new: "Nieuw", per: "Per" },
       DE: { organic: "Bio", new: "Neu", per: "Pro" },
@@ -2215,7 +2462,7 @@ var require_product = __commonJS({
       const price = (0, raw_1.recordOf)(vm.price);
       const ranges = (0, search_1.readRscPriceRanges)(price.priceRanges);
       const priceRanges = ranges.length > 1 ? ranges : null;
-      const displayPrice = (0, search_1.toCents)(price.priceValue) ?? asNumber(price.basePrice) ?? ranges[0]?.price ?? 0;
+      const displayPrice = (0, search_1.toCents)(price.priceValue) ?? (0, raw_1.asNumber)(price.basePrice) ?? ranges[0]?.price ?? 0;
       const priceColor = price.priceColor === "promo" ? color("promoPrice") : price.priceColor === "family" ? color("familyPrice") : null;
       const accordions = (0, raw_1.asArray)(vm.accordions).map(raw_1.recordOf);
       const readNutrition = (section) => readRscNutritionRows(section, copy.per, color("nutritionStripe"));
@@ -2251,7 +2498,7 @@ var require_product = __commonJS({
         }),
         nutritionRows: nutritionContent ? readNutrition(nutritionContent) : [],
         promotion: readRscPromotion(vm),
-        similarProducts: (0, raw_1.asArray)(vm.related).filter(isProductTile2).map(toSimilarProduct)
+        similarProducts: (0, raw_1.asArray)(vm.related).filter(tiles_1.isProductTile).map(toSimilarProduct)
       };
     }
     function readRscLabels(vm, copy, color) {
@@ -2329,10 +2576,6 @@ var require_product = __commonJS({
       }
       return null;
     }
-    function isProductTile2(value) {
-      const tile = (0, raw_1.recordOf)(value);
-      return typeof tile.id === "string" && typeof tile.name === "string" && typeof tile.displayPrice === "number";
-    }
     function toSimilarProduct(tile) {
       return {
         id: tile.id,
@@ -2363,6 +2606,7 @@ var require_categories = __commonJS({
     var raw_1 = require_raw();
     var rsc_1 = require_rsc();
     var search_1 = require_search();
+    var tiles_1 = require_tiles();
     var TARGET_TYPES = {
       "subcategory-page": "subcategories",
       "category-product-overview": "products",
@@ -2410,7 +2654,6 @@ var require_categories = __commonJS({
         links: (0, raw_1.asArray)(list?.props.items).flatMap((item) => readLink(item) ?? [])
       };
     }
-    var isProductTile2 = (item) => typeof (0, raw_1.asRecord)(item)?.id === "string" && typeof (0, raw_1.asRecord)(item)?.name === "string" && typeof (0, raw_1.asRecord)(item)?.displayPrice === "number";
     function extractCategoryProducts(categoryId, content) {
       const items = (0, rsc_1.findRscNode)(content.nodes, "items")?.props;
       const filterBar = (0, rsc_1.findRscNode)(content.nodes, "filter-bar")?.props;
@@ -2424,7 +2667,7 @@ var require_categories = __commonJS({
           id: (0, raw_1.asString)(section.id) ?? "",
           type: (0, raw_1.asString)(section.type) ?? "",
           title: section.shouldShowHeader ? (0, raw_1.asString)(section.headerName) : null,
-          products: (0, raw_1.asArray)(section.items).filter(isProductTile2)
+          products: (0, raw_1.asArray)(section.items).filter(tiles_1.isProductTile)
         };
       });
       return {
@@ -2496,6 +2739,7 @@ var require_service4 = __commonJS({
     var rsc_1 = require_rsc();
     var categories_1 = require_categories();
     var product_page_1 = require_product_page();
+    var cmf_page_1 = require_cmf_page();
     var comparison_price_1 = require_comparison_price();
     var SEARCH_PARAMS_MODULE = "search-page-params/search-page-params-provider.tsx";
     var SEARCH_RESULTS_MODULE = "search-page-content/results/index.tsx";
@@ -2539,12 +2783,13 @@ var require_service4 = __commonJS({
       /**
        * Returns a page that lists products, such as a theme page or a shop page that a link opens
        * (`app.picnic://store/page;id=<pageId>`). A Fusion page is read into its title and rows of product tiles;
-       * an RSC page is returned as its components, whose product tiles are parsed too.
+       * an RSC page is returned as its components, whose product tiles are parsed too, and when it is a
+       * CMF page (most theme pages) also as its sections in `cmf`.
        * @param {string} pageId The page id with its parameters, e.g. `fresh-market-wineshop`.
        */
       async getProductPage(pageId) {
         const page = await this.pages.getPage(pageId);
-        return page.format === "rsc" ? { format: "rsc", pageId, content: page.content } : { format: "fusion", pageId, ...(0, product_page_1.extractProductPage)(page.page) };
+        return page.format === "rsc" ? { format: "rsc", pageId, content: page.content, cmf: (0, cmf_page_1.extractCmfPage)(page.content) } : { format: "fusion", pageId, ...(0, product_page_1.extractProductPage)(page.page) };
       }
       /**
        * Returns the promotions page as the app shows it (`promo-page-root`): sections with products
@@ -3659,7 +3904,6 @@ var require_recipe = __commonJS({
     exports.extractUserDefinedRecipeDetails = void 0;
     exports.extractRecipes = extractRecipes;
     exports.extractUserDefinedRecipes = extractUserDefinedRecipes;
-    exports.extractIngredientProductName = extractIngredientProductName;
     exports.extractRecipeDetails = extractRecipeDetails;
     exports.extractIngredientQuantities = extractIngredientQuantities;
     exports.extractSuggestedImages = extractSuggestedImages;
@@ -3670,16 +3914,6 @@ var require_recipe = __commonJS({
     var SEGMENT_SCHEMA = "iglu:tech.picnic.snowplow.analytics/segment/jsonschema/";
     var PROMOTION_SCHEMA = "iglu:tech.picnic.snowplow.analytics/promotion/jsonschema/";
     var contextData = (contexts, schema) => contexts.find((c) => c.schema?.startsWith(schema))?.data;
-    var plainText = (markdown) => markdown.replace(/#\([^)]*\)/g, "").replace(/\*\*/g, "").replace(/\u00a0/g, " ").trim();
-    var textByType = (node, textType) => {
-      let result = null;
-      (0, pml_1.walkNodes)(node, (obj) => {
-        if (!result && obj.type === "RICH_TEXT" && obj.textType === textType && typeof obj.markdown === "string") {
-          result = plainText(obj.markdown) || null;
-        }
-      });
-      return result;
-    };
     function extractRecipes(page, segmentType) {
       const byId = /* @__PURE__ */ new Map();
       (0, pml_1.walkNodes)(page, (obj) => {
@@ -3826,9 +4060,6 @@ var require_recipe = __commonJS({
       const item = (0, pml_1.accordionItems)((0, pml_1.findNodeById)(page, "accordion-list")).find((i) => /voedingswaarde|nährwert|valeurs nutritionnelles/i.test((0, pml_1.collectMarkdowns)(i.header)[0] ?? ""));
       return item ? (0, nutrition_1.readNutritionRows)((0, pml_1.collectNutritionRows)(item.body)) : [];
     }
-    function extractIngredientProductName(page) {
-      return textByType(page, "HEADER1");
-    }
     function extractRecipeDetails(recipeId, page) {
       let recipeContext2;
       let header;
@@ -3948,14 +4179,15 @@ var require_service12 = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.RecipeService = void 0;
-    var product_1 = require_product();
+    var product_not_found_error_1 = require_product_not_found_error();
     var recipe_1 = require_recipe();
     var pml_1 = require_pml();
     var lists_1 = require_lists();
     var RecipeService = class {
-      constructor(http, pages) {
+      constructor(http, pages, catalog) {
         this.http = http;
         this.pages = pages;
+        this.catalog = catalog;
       }
       /** Fetches the cookbook home (`meals-page-root`, Fusion). */
       getRecipesPage() {
@@ -4033,8 +4265,8 @@ var require_service12 = __commonJS({
        * Includes the steps, times, nutrition and allergens, and per ingredient the
        * product, prices and allergens shown on the page. Ingredient names come from
        * recipe tiles. Set `resolveIngredientNames` to true to fetch missing names from
-       * product pages concurrently; otherwise they remain null. These extra requests can
-       * fail the call. Quantities are selling-unit counts, not weights or volumes. The
+       * product pages concurrently (with {@link CatalogService.getProduct}); otherwise they
+       * remain null. These extra requests can fail the call. Quantities are selling-unit counts, not weights or volumes. The
        * image id includes its namespace.
        *
        * Parses dynamic Fusion/PML and may need updates when Picnic changes its pages.
@@ -4059,7 +4291,7 @@ var require_service12 = __commonJS({
               return;
             let name = names.get(ingredient.sellingUnitId);
             if (!name) {
-              name = this.pages.getFusionPage((0, product_1.productDetailsPageId)(ingredient.sellingUnitId)).then(recipe_1.extractIngredientProductName);
+              name = this.catalog.getProduct(ingredient.sellingUnitId).then((product) => product.name, (error2) => (0, product_not_found_error_1.isProductNotFoundError)(error2) ? null : Promise.reject(error2));
               names.set(ingredient.sellingUnitId, name);
             }
             ingredient.name = await name;
@@ -4395,7 +4627,7 @@ var require_lib = __commonJS({
         this.consent = new service_9.ConsentService(this);
         this.customerService = new service_10.CustomerServiceService(this);
         this.content = new service_11.ContentService(this);
-        this.recipe = new service_12.RecipeService(this, pages);
+        this.recipe = new service_12.RecipeService(this, pages, this.catalog);
       }
     };
     PicnicClient2.PicnicApiError = api_error_1.PicnicApiError;
@@ -6786,6 +7018,7 @@ function demoShop(state = new DemoState()) {
       }
       case "GET pages": {
         const pageId = q.get("pageId") ?? "";
+        if (pageId === DEMO_THEME_PAGE_ID) return ok({ title: null, products: [], sections: [], cmfPage: themePage() });
         const products = PRODUCTS.filter((p) => p.promoBadge || p.priceRanges).map(plainProduct);
         return ok({
           title: pageId === "basket-recommendations" ? "Niets vergeten?" : "",
@@ -6923,6 +7156,7 @@ function categoryTree() {
         props: {
           items: [
             row("Acties", img("cat-acties"), "app.picnic://store/page;id=promo-page-root", "12 producten"),
+            row("Winterse klassiekers", img("cat-winter"), `app.picnic://store/page;id=${DEMO_THEME_PAGE_ID}`),
             { type: "section-title", title: "Alle categorieën" },
             ...L1_CATEGORIES.map(
               (c) => row(c.name, img(`l1-${c.id}`), `app.picnic://store/page;id=subcategory-page,category_id=${c.id}`)
@@ -7187,6 +7421,92 @@ function checkoutStatus(state, transactionId) {
   tx.polls += 1;
   const checkoutStatus2 = tx.cancelled ? "CANCELLED" : tx.polls >= 2 ? "FINISHED" : "PENDING";
   return ok({ checkoutStatus: checkoutStatus2 });
+}
+var DEMO_THEME_PAGE_ID = "theme-page-demo-winter";
+function themePage() {
+  const tile = (id) => {
+    const p = productById(id);
+    return {
+      type: "product",
+      product: {
+        id: p.id,
+        name: p.name,
+        namePrefix: p.namePrefix,
+        brand: p.brand,
+        qualityCue: null,
+        imageId: p.imageId,
+        displayPrice: p.displayPrice,
+        originalPrice: p.originalPrice,
+        unitPrice: null,
+        comparisonPrice: null,
+        priceRanges: null,
+        unitQuantity: p.unitQuantity,
+        labels: p.promoBadge ? [{ position: "TOP", type: "PROMO", text: p.promoBadge.text }] : [],
+        isUnavailable: false,
+        numberOfOrders: null
+      }
+    };
+  };
+  const recipe = (r) => ({
+    type: "recipe",
+    recipe: {
+      id: r.id,
+      name: r.name,
+      imageType: null,
+      imageId: img(`recipe-${r.id.slice(-1)}`),
+      subtitle: null,
+      tags: [`${r.minutes} min`],
+      cookingTimeMinutes: r.minutes
+    }
+  });
+  const deeplink = (pageId) => `app.picnic://store/page;id=${pageId}`;
+  return {
+    pageId: "theme-page-root",
+    tokens: {},
+    sections: [
+      {
+        id: "winter_title",
+        title: { text: "Stamppot & soep", deeplink: null, label: null, laurel: null, large: true },
+        blocks: [
+          { type: "text", id: "winter_intro", text: "Warm de week door met stamppot en soep.", fontSize: null, bold: false },
+          { type: "carousel", id: "winter_products", density: "regular", items: PRODUCTS.slice(0, 4).map((p) => tile(p.id)) }
+        ]
+      },
+      {
+        id: "winter_recipes_title",
+        title: { text: "Klaar in 30 min", deeplink: deeplink("meals-page-root"), label: null, laurel: null, large: false },
+        blocks: [{ type: "carousel", id: "winter_recipes", density: null, items: RECIPES.slice(0, 2).map(recipe) }]
+      },
+      { id: "", title: null, blocks: [{ type: "divider" }] },
+      {
+        id: "winter_more_title",
+        title: { text: "Snel naar", deeplink: null, label: { text: "Acties", colorScheme: "promo" }, laurel: null, large: false },
+        blocks: [
+          {
+            type: "list",
+            id: "winter_links",
+            density: null,
+            items: [
+              { type: "link", link: { id: "promos", title: "Alle acties", imageId: null, deeplink: deeplink("promo-page-root"), label: null, laurel: null } },
+              {
+                type: "card",
+                card: {
+                  id: "card",
+                  imageId: img("card-winter"),
+                  title: "Soep\nseizoen",
+                  subtitle: "Alles voor een pan soep",
+                  textColor: null,
+                  textPosition: "bottom",
+                  aspectRatio: null,
+                  deeplink: deeplink("subcategory-page,category_id=21001")
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  };
 }
 var recipeItem = (r) => ({
   id: r.id,
@@ -7927,13 +8247,19 @@ var de = {
   accountSupport: "Kundenservice",
   accountFaq: "Häufige Fragen",
   comingSoon: "Demnächst",
-  // Discover placeholder
+  // Discover (the home page)
   discoverTitle: "Entdecken",
+  discoverLoadError: "Entdecken konnte nicht geladen werden.",
+  personalPromotionsRemaining: "Wähle noch {count} persönliche Angebote",
+  carouselPrevious: "Zurück",
+  carouselNext: "Weiter",
+  seeAll: "Alle ansehen",
+  showAll: "Alle anzeigen",
+  showLess: "Weniger anzeigen",
   // Favorites
   favoritesTitle: "Favoriten",
   favoritesLoadError: "Favoriten konnten nicht geladen werden.",
   favoritesEmpty: "Noch keine Favoriten. Produkte, die du bestellst, erscheinen hier.",
-  favoritesShowAll: "Alle anzeigen",
   // Promotions
   promotionsTitle: "Angebote",
   promotionsLoadError: "Angebote konnten nicht geladen werden.",
@@ -8281,13 +8607,19 @@ var fr = {
   accountSupport: "Service client",
   accountFaq: "Questions fréquentes",
   comingSoon: "Bientôt",
-  // Discover placeholder
+  // Discover (the home page)
   discoverTitle: "Découvrir",
+  discoverLoadError: "Impossible de charger Découvrir.",
+  personalPromotionsRemaining: "Choisis encore {count} promotions personnelles",
+  carouselPrevious: "Précédent",
+  carouselNext: "Suivant",
+  seeAll: "Tout voir",
+  showAll: "Tout afficher",
+  showLess: "Afficher moins",
   // Favorites
   favoritesTitle: "Favoris",
   favoritesLoadError: "Impossible de charger les favoris.",
   favoritesEmpty: "Pas encore de favoris. Les produits que vous commandez apparaîtront ici.",
-  favoritesShowAll: "Tout afficher",
   // Promotions
   promotionsTitle: "Promotions",
   promotionsLoadError: "Impossible de charger les promotions.",
@@ -8635,13 +8967,19 @@ var nl = {
   accountSupport: "Klantenservice",
   accountFaq: "Veelgestelde vragen",
   comingSoon: "Binnenkort",
-  // Discover placeholder
+  // Discover (the home page)
   discoverTitle: "Ontdek",
+  discoverLoadError: "Ontdek kon niet worden geladen.",
+  personalPromotionsRemaining: "Kies nog {count} persoonlijke acties",
+  carouselPrevious: "Vorige",
+  carouselNext: "Volgende",
+  seeAll: "Bekijk alles",
+  showAll: "Toon alles",
+  showLess: "Toon minder",
   // Favorites
   favoritesTitle: "Favorieten",
   favoritesLoadError: "Favorieten konden niet worden geladen.",
   favoritesEmpty: "Nog geen favorieten. Producten die je bestelt verschijnen hier.",
-  favoritesShowAll: "Toon alles",
   // Promotions
   promotionsTitle: "Aanbiedingen",
   promotionsLoadError: "Aanbiedingen konden niet worden geladen.",
@@ -9623,6 +9961,18 @@ function cachedCall(client, name, call, ttlMs = PAGE_CACHE_TTL_MS) {
   return promise;
 }
 
+// vendor/picnic-web/src/lib/recipe/map-recipe.ts
+function mapRecipe(recipe) {
+  return {
+    id: recipe.id,
+    name: recipe.name,
+    imageId: recipe.imageId,
+    cookingTimeMinutes: recipe.cookingTimeMinutes,
+    subtitle: recipe.subtitle,
+    tags: recipe.tags
+  };
+}
+
 // vendor/picnic-web/src/lib/pml/pml-helpers.ts
 function stripColorTags(md) {
   return md.replace(/#\([^)]+\)/g, "").trim();
@@ -9811,14 +10161,6 @@ function categoryKey(link, countryCode) {
   const cattreePage = countryCode === "DE" && link.type === "category" ? findRecipeCattreePage(link.name) : null;
   return cattreePage ? `legacy:${cattreePage}` : `${link.type}:${link.id}`;
 }
-function mapRecipe(recipe) {
-  return {
-    id: recipe.id,
-    name: recipe.name,
-    imageId: recipe.imageId,
-    cookingTimeMinutes: recipe.cookingTimeMinutes
-  };
-}
 function uniqueRecipes(recipes) {
   const seen = /* @__PURE__ */ new Set();
   return recipes.filter((recipe) => !seen.has(recipe.id) && seen.add(recipe.id));
@@ -9999,13 +10341,7 @@ async function GET10(request) {
   try {
     const client = buildPicnicClient(token, countryCode);
     const results = await client.catalog.getSearchResults(q, { context: "MEALS" });
-    const recipes = results.recipes.map((recipe) => ({
-      id: recipe.id,
-      name: recipe.name,
-      imageId: recipe.imageId,
-      cookingTimeMinutes: recipe.cookingTimeMinutes
-    }));
-    return NextResponse.json({ categories: [], recipes });
+    return NextResponse.json({ categories: [], recipes: results.recipes.map(mapRecipe) });
   } catch (error2) {
     if (isApiAuthError(error2)) {
       return NextResponse.json(
@@ -10458,9 +10794,42 @@ async function GET16(request, { params }) {
   }
 }
 
-// vendor/picnic-web/src/app/api/meal-plan/search/route.ts
+// vendor/picnic-web/src/app/api/home/route.ts
 var route_exports28 = {};
 __export(route_exports28, {
+  GET: () => GET17
+});
+async function GET17(request) {
+  const token = readAuthToken(request);
+  if (!token) {
+    return NextResponse.json(
+      { error: "Authentication required", code: "TOKEN_EXPIRED" },
+      { status: 401 }
+    );
+  }
+  const countryCode = readCountryCode(request);
+  try {
+    const client = buildPicnicClient(token, countryCode);
+    return NextResponse.json(await client.app.getHomePage());
+  } catch (error2) {
+    if (isApiAuthError(error2)) {
+      return NextResponse.json(
+        { error: "Your token has expired", code: "TOKEN_EXPIRED" },
+        { status: 401 }
+      );
+    }
+    const message = error2 instanceof Error ? error2.message : "Unknown error occurred";
+    console.error("[/api/home] Failed to load the home page:", message);
+    return NextResponse.json(
+      { error: "Failed to load the home page. Please try again later." },
+      { status: 502 }
+    );
+  }
+}
+
+// vendor/picnic-web/src/app/api/meal-plan/search/route.ts
+var route_exports29 = {};
+__export(route_exports29, {
   POST: () => POST14
 });
 
@@ -10782,8 +11151,8 @@ async function POST14(request) {
 }
 
 // vendor/picnic-web/src/app/api/meal-plan/shopping-list/route.ts
-var route_exports29 = {};
-__export(route_exports29, {
+var route_exports30 = {};
+__export(route_exports30, {
   POST: () => POST15
 });
 var RECIPE_ID_RE2 = /^[0-9a-f]{24}$/;
@@ -10870,11 +11239,11 @@ async function POST15(request) {
 }
 
 // vendor/picnic-web/src/app/api/pages/products/route.ts
-var route_exports30 = {};
-__export(route_exports30, {
-  GET: () => GET17
+var route_exports31 = {};
+__export(route_exports31, {
+  GET: () => GET18
 });
-async function GET17(request) {
+async function GET18(request) {
   const pageId = request.nextUrl.searchParams.get("pageId");
   if (!pageId) {
     return NextResponse.json({ error: "Missing pageId parameter" }, { status: 400 });
@@ -10891,7 +11260,13 @@ async function GET17(request) {
     const client = buildPicnicClient(token, countryCode);
     const page = await client.catalog.getProductPage(pageId);
     if (page.format === "rsc") {
-      return NextResponse.json({ title: null, products: [], sections: [], rscPage: page.content });
+      return NextResponse.json({
+        title: null,
+        products: [],
+        sections: [],
+        // A CMF page is read into its sections; other RSC pages render from their components.
+        ...page.cmf ? { cmfPage: page.cmf } : { rscPage: page.content }
+      });
     }
     const { products, sections } = mapProductSections(page.sections);
     const hasHeaders = sections.some((section) => section.title !== "");
@@ -10913,9 +11288,9 @@ async function GET17(request) {
 }
 
 // vendor/picnic-web/src/app/api/parcels/route.ts
-var route_exports31 = {};
-__export(route_exports31, {
-  GET: () => GET18
+var route_exports32 = {};
+__export(route_exports32, {
+  GET: () => GET19
 });
 
 // vendor/picnic-web/src/lib/delivery/parse-parcels-page.ts
@@ -11083,7 +11458,7 @@ function readString(value) {
 
 // vendor/picnic-web/src/app/api/parcels/route.ts
 var PARCELS_PAGE_ID = "parcels-overview-page-root";
-async function GET18(request) {
+async function GET19(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11112,12 +11487,12 @@ async function GET18(request) {
 }
 
 // vendor/picnic-web/src/app/api/parcels/[parcelId]/route.ts
-var route_exports32 = {};
-__export(route_exports32, {
-  GET: () => GET19
+var route_exports33 = {};
+__export(route_exports33, {
+  GET: () => GET20
 });
 var PARCEL_TRACKING_PAGE_ID = "parcel-tracking-page-root";
-async function GET19(request, { params }) {
+async function GET20(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11150,9 +11525,9 @@ async function GET19(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/product/[id]/route.ts
-var route_exports33 = {};
-__export(route_exports33, {
-  GET: () => GET20
+var route_exports34 = {};
+__export(route_exports34, {
+  GET: () => GET21
 });
 
 // vendor/picnic-web/src/lib/product/map-product-details.ts
@@ -11203,7 +11578,7 @@ function mapProductDetails(product) {
 }
 
 // vendor/picnic-web/src/app/api/product/[id]/route.ts
-async function GET20(request, { params }) {
+async function GET21(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11240,11 +11615,11 @@ async function GET20(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/product/[id]/alternatives/route.ts
-var route_exports34 = {};
-__export(route_exports34, {
-  GET: () => GET21
+var route_exports35 = {};
+__export(route_exports35, {
+  GET: () => GET22
 });
-async function GET21(request, { params }) {
+async function GET22(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11290,11 +11665,11 @@ async function GET21(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/promotions/route.ts
-var route_exports35 = {};
-__export(route_exports35, {
-  GET: () => GET22
+var route_exports36 = {};
+__export(route_exports36, {
+  GET: () => GET23
 });
-async function GET22(request) {
+async function GET23(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11324,11 +11699,11 @@ async function GET22(request) {
 }
 
 // vendor/picnic-web/src/app/api/promotions/[groupId]/route.ts
-var route_exports36 = {};
-__export(route_exports36, {
-  GET: () => GET23
+var route_exports37 = {};
+__export(route_exports37, {
+  GET: () => GET24
 });
-async function GET23(request, { params }) {
+async function GET24(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11359,12 +11734,12 @@ async function GET23(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/recipe/[id]/route.ts
-var route_exports37 = {};
-__export(route_exports37, {
-  GET: () => GET24
+var route_exports38 = {};
+__export(route_exports38, {
+  GET: () => GET25
 });
 var RECIPE_ID_RE3 = /^[0-9a-f]{24}$/;
-async function GET24(request, { params }) {
+async function GET25(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 });
@@ -11393,8 +11768,8 @@ async function GET24(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/recipe/[id]/add-to-cart/route.ts
-var route_exports38 = {};
-__export(route_exports38, {
+var route_exports39 = {};
+__export(route_exports39, {
   POST: () => POST16
 });
 var RECIPE_ID_RE4 = /^[0-9a-f]{24}$/;
@@ -11445,9 +11820,9 @@ async function POST16(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/recipe/[id]/ingredient/[ingredientId]/route.ts
-var route_exports39 = {};
-__export(route_exports39, {
-  GET: () => GET25,
+var route_exports40 = {};
+__export(route_exports40, {
+  GET: () => GET26,
   POST: () => POST17
 });
 
@@ -11595,7 +11970,7 @@ function validate(request, id, ingredientId) {
   }
   return { token };
 }
-async function GET25(request, { params }) {
+async function GET26(request, { params }) {
   const { id, ingredientId } = await params;
   const checked = validate(request, id, ingredientId);
   if ("error" in checked) return checked.error;
@@ -11681,8 +12056,8 @@ async function POST17(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/recipe/[id]/save/route.ts
-var route_exports40 = {};
-__export(route_exports40, {
+var route_exports41 = {};
+__export(route_exports41, {
   POST: () => POST18
 });
 var RECIPE_ID_RE6 = /^[0-9a-f]{24}$/;
@@ -11729,11 +12104,11 @@ async function POST18(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/recipe/saved/route.ts
-var route_exports41 = {};
-__export(route_exports41, {
-  GET: () => GET26
+var route_exports42 = {};
+__export(route_exports42, {
+  GET: () => GET27
 });
-async function GET26(request) {
+async function GET27(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11759,11 +12134,11 @@ async function GET26(request) {
 }
 
 // vendor/picnic-web/src/app/api/rsc-pages/route.ts
-var route_exports42 = {};
-__export(route_exports42, {
-  GET: () => GET27
+var route_exports43 = {};
+__export(route_exports43, {
+  GET: () => GET28
 });
-async function GET27(request) {
+async function GET28(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11796,11 +12171,11 @@ async function GET27(request) {
 }
 
 // vendor/picnic-web/src/app/api/search/route.ts
-var route_exports43 = {};
-__export(route_exports43, {
-  GET: () => GET28
+var route_exports44 = {};
+__export(route_exports44, {
+  GET: () => GET29
 });
-async function GET28(request) {
+async function GET29(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11835,11 +12210,11 @@ async function GET28(request) {
 }
 
 // vendor/picnic-web/src/app/api/suggestions/route.ts
-var route_exports44 = {};
-__export(route_exports44, {
-  GET: () => GET29
+var route_exports45 = {};
+__export(route_exports45, {
+  GET: () => GET30
 });
-async function GET29(request) {
+async function GET30(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11877,9 +12252,9 @@ async function GET29(request) {
 }
 
 // vendor/picnic-web/src/app/api/user/profile/route.ts
-var route_exports45 = {};
-__export(route_exports45, {
-  GET: () => GET30
+var route_exports46 = {};
+__export(route_exports46, {
+  GET: () => GET31
 });
 
 // vendor/picnic-web/src/lib/user/map-profile.ts
@@ -11898,7 +12273,7 @@ function mapProfile(profile) {
 }
 
 // vendor/picnic-web/src/app/api/user/profile/route.ts
-async function GET30(request) {
+async function GET31(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11954,24 +12329,25 @@ var VENDORED_ROUTES = [
   { path: "deliveries/[deliveryId]/tracking", methods: ["GET"], module: route_exports25 },
   { path: "favorites", methods: ["GET"], module: route_exports26 },
   { path: "favorites/[aisleId]", methods: ["GET"], module: route_exports27 },
-  { path: "meal-plan/search", methods: ["POST"], module: route_exports28 },
-  { path: "meal-plan/shopping-list", methods: ["POST"], module: route_exports29 },
-  { path: "pages/products", methods: ["GET"], module: route_exports30 },
-  { path: "parcels", methods: ["GET"], module: route_exports31 },
-  { path: "parcels/[parcelId]", methods: ["GET"], module: route_exports32 },
-  { path: "product/[id]", methods: ["GET"], module: route_exports33 },
-  { path: "product/[id]/alternatives", methods: ["GET"], module: route_exports34 },
-  { path: "promotions", methods: ["GET"], module: route_exports35 },
-  { path: "promotions/[groupId]", methods: ["GET"], module: route_exports36 },
-  { path: "recipe/[id]", methods: ["GET"], module: route_exports37 },
-  { path: "recipe/[id]/add-to-cart", methods: ["POST"], module: route_exports38 },
-  { path: "recipe/[id]/ingredient/[ingredientId]", methods: ["GET", "POST"], module: route_exports39 },
-  { path: "recipe/[id]/save", methods: ["POST"], module: route_exports40 },
-  { path: "recipe/saved", methods: ["GET"], module: route_exports41 },
-  { path: "rsc-pages", methods: ["GET"], module: route_exports42 },
-  { path: "search", methods: ["GET"], module: route_exports43 },
-  { path: "suggestions", methods: ["GET"], module: route_exports44 },
-  { path: "user/profile", methods: ["GET"], module: route_exports45 }
+  { path: "home", methods: ["GET"], module: route_exports28 },
+  { path: "meal-plan/search", methods: ["POST"], module: route_exports29 },
+  { path: "meal-plan/shopping-list", methods: ["POST"], module: route_exports30 },
+  { path: "pages/products", methods: ["GET"], module: route_exports31 },
+  { path: "parcels", methods: ["GET"], module: route_exports32 },
+  { path: "parcels/[parcelId]", methods: ["GET"], module: route_exports33 },
+  { path: "product/[id]", methods: ["GET"], module: route_exports34 },
+  { path: "product/[id]/alternatives", methods: ["GET"], module: route_exports35 },
+  { path: "promotions", methods: ["GET"], module: route_exports36 },
+  { path: "promotions/[groupId]", methods: ["GET"], module: route_exports37 },
+  { path: "recipe/[id]", methods: ["GET"], module: route_exports38 },
+  { path: "recipe/[id]/add-to-cart", methods: ["POST"], module: route_exports39 },
+  { path: "recipe/[id]/ingredient/[ingredientId]", methods: ["GET", "POST"], module: route_exports40 },
+  { path: "recipe/[id]/save", methods: ["POST"], module: route_exports41 },
+  { path: "recipe/saved", methods: ["GET"], module: route_exports42 },
+  { path: "rsc-pages", methods: ["GET"], module: route_exports43 },
+  { path: "search", methods: ["GET"], module: route_exports44 },
+  { path: "suggestions", methods: ["GET"], module: route_exports45 },
+  { path: "user/profile", methods: ["GET"], module: route_exports46 }
 ];
 
 // src/server/main.ts
@@ -12009,7 +12385,7 @@ function startDesk(env = process.env) {
     pictureCacheMb,
     allowedUsers,
     ingressOnly: env.INGRESS_ONLY === "1",
-    version: true ? "1.0.10" : "dev",
+    version: true ? "1.0.11" : "dev",
     routes: VENDORED_ROUTES,
     demo: demo ? demoShop() : void 0
   });

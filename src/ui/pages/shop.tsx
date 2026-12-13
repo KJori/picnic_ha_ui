@@ -14,6 +14,7 @@ import type {
 import type { RscPageModel } from "@/lib/rsc/rsc-page-types";
 
 import type { Shortcut } from "../../server/desk-routes";
+import { CmfPageView } from "../components/cmf";
 import { ErrorView, Hint, Loaded, Spinner, useLoad, useTitle, useToast } from "../components/common";
 import { ProductGrid, ProductSections, SortChoice } from "../components/products";
 import { Aisles, RscPageView } from "../components/rsc";
@@ -346,6 +347,7 @@ function Products({ path, route }: { path: string; route: Route }) {
   if (load.status === "loading") return <Spinner />;
   if (load.status === "error") return <ErrorView message={load.message} onRetry={reload} />;
   const data = load.data;
+  if (data.cmfPage) return <CmfPageView page={data.cmfPage} />;
   if (data.rscPage) return <RscPageView page={data.rscPage} route={route} />;
   const products = Array.isArray(data.products) ? data.products : [];
   if (!products.length) return <Hint>{t.noProductsInCategory}</Hint>;

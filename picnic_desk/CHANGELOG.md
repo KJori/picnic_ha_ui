@@ -4,6 +4,26 @@ All notable changes to Picnic Desk. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the version
 numbers [Semantic Versioning](https://semver.org/).
 
+## [1.0.11]
+
+### Fixed
+
+- Picnic's theme pages show their content again. Most of them (seasonal
+  pages, meal kits and the like, opened from the aisles or from a card) are
+  now built by Picnic's content engine, and the desk showed "no products"
+  for them. They now show their sections in Picnic's order: the products,
+  ready to add to the basket; the recipes, as recipe cards; and the links,
+  cards and offers on the page, which open the page they point to.
+- Recipes with a pantry staple among their ingredients (salt, pepper, oil)
+  open again. Since Picnic changed its product pages in November, such a
+  recipe showed an error instead of its ingredients and method.
+
+### Changed
+
+- The desk now talks to Picnic with picnic-api 5.8, which brings the two
+  fixes above and presents itself to Picnic as the current Picnic app
+  (version 1.253). You should see no other difference.
+
 ## [1.0.10]
 
 ### Changed
