@@ -4,6 +4,29 @@ All notable changes to Picnic Desk. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the version
 numbers [Semantic Versioning](https://semver.org/).
 
+## [1.0.12]
+
+### Fixed
+
+- Suggestions appear again while you type in the search box. Picnic's app
+  stopped using the old way of getting them, and the desk now asks for them
+  the way the current app does; terms you searched for before are among them.
+- The front page of **Recipes** loads again, now that Picnic serves its
+  cookbook home in a newer format.
+- Signing in no longer depends on that old way of getting suggestions: the
+  desk checks your sign-in with a call Picnic still supports.
+
+### Added
+
+- Theme pages that Picnic divides over tabs show the tabs, with the first one
+  open; click another tab to see its sections. Rows with filter pills (such as
+  "Voor jou" and "Nieuw") work the same way.
+
+### Changed
+
+- The desk now talks to Picnic with picnic-api 5.10, which presents itself to
+  Picnic as the current Picnic app (version 1.254).
+
 ## [1.0.11]
 
 ### Fixed

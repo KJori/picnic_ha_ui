@@ -70,6 +70,12 @@ export class FakePicnic {
 }
 
 /**
+ * Picnic's /bootstrap as the app gets it, cut to what picnic-api reads: where
+ * the app's scripts are. picnic-web checks a token with this call at sign-in.
+ */
+export const BOOTSTRAP = { in_app_feature_config: { client_component_cdn_base_url: "https://pages-prod.nl.picnicinternational.com/store/" } };
+
+/**
  * Picnic's search as the current app sees it (picnic-api's
  * catalog.getSearchResults): the RSC search page, the app's script on
  * pages-prod that names the page's server action, and the action, which
@@ -88,7 +94,7 @@ export function fakeAppSearch(picnic: FakePicnic, term: string, tiles: Record<st
       ].join("\n")
     )
   );
-  picnic.on("GET", "/bootstrap", json({ in_app_feature_config: { client_component_cdn_base_url: "https://pages-prod.nl.picnicinternational.com/store/" } }));
+  picnic.on("GET", "/bootstrap", json(BOOTSTRAP));
   picnic.on(
     "GET",
     "/store/results.1.script.bundle",
@@ -278,7 +284,7 @@ export const FAKE_SAFE_FETCH: typeof fetch = globalThis.fetch.bind(globalThis);
 
 /** Sign the running desk in with a token, the way the login page's token form does. */
 export async function signIn(running: Running, picnic: FakePicnic, token = "token-1") {
-  picnic.on("GET", /^\/suggest/, json([]));
+  picnic.on("GET", "/bootstrap", json(BOOTSTRAP));
   const result = await running.post("/api/auth/login", { token, countryCode: "NL" });
   if (result.status !== 200 || result.body?.success !== true) throw new Error(`sign-in failed: ${JSON.stringify(result.body)}`);
 }

@@ -38,6 +38,7 @@ var require_api_error = __commonJS({
         this.status = status;
         this.code = code;
         this.body = body;
+        this.blocked = status === 403 && /<html[\s>]/i.test(body);
       }
     };
     exports.PicnicApiError = PicnicApiError;
@@ -127,7 +128,7 @@ var require_http_client = __commonJS({
         this.authKey = options?.authKey || null;
         this.url = options?.url || `https://storefront-prod.${this.countryCode.toLowerCase()}.picnicinternational.com/api/${this.apiVersion}`;
         this.deviceId = options?.deviceId || "3C417201548B2E3B";
-        this.agent = options?.agent || "30100;1.253.1-15633;";
+        this.agent = options?.agent || "30100;1.254.0-15635;";
         this.timeout = options?.timeout ?? 3e4;
       }
       get baseHeaders() {
@@ -435,6 +436,7 @@ var require_lists = __commonJS({
     exports.parseMinutes = parseMinutes2;
     exports.readRecipeTile = readRecipeTile;
     exports.extractRecipeTiles = extractRecipeTiles;
+    exports.categoryLink = categoryLink;
     exports.extractRecipeOverview = extractRecipeOverview;
     exports.extractFusionRecipeCategory = extractFusionRecipeCategory;
     exports.extractFusionRecipeCategoryGroup = extractFusionRecipeCategoryGroup;
@@ -853,6 +855,7 @@ var require_search = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.toCents = void 0;
+    exports.extractSuggestions = extractSuggestions;
     exports.readRscPriceRanges = readRscPriceRanges;
     exports.extractSearchResults = extractSearchResults;
     exports.extractProductTile = extractProductTile;
@@ -865,6 +868,16 @@ var require_search = __commonJS({
     var lists_1 = require_lists();
     var tiles_1 = require_tiles();
     var comparison_price_1 = require_comparison_price();
+    function extractSuggestions(suggestions) {
+      const byText = /* @__PURE__ */ new Map();
+      for (const item of (0, raw_1.asRecords)(suggestions)) {
+        const suggestion = (0, raw_1.asString)(item.suggestion);
+        if (!suggestion || byText.has(suggestion))
+          continue;
+        byText.set(suggestion, { type: "SEARCH_SUGGESTION", id: suggestion, suggestion, origin: item.origin === "HISTORY" ? "HISTORY" : "DEFAULT" });
+      }
+      return [...byText.values()];
+    }
     var LABEL_POSITIONS = ["topLeft", "topRight", "middleLeft", "bottomLeft"];
     var toCents2 = (value) => typeof value === "number" ? Math.round(value * 100) : null;
     exports.toCents = toCents2;
@@ -1303,7 +1316,7 @@ var require_cmf = __commonJS({
   "node_modules/picnic-api/lib/pages/cmf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
-    exports.isCmfPage = void 0;
+    exports.tabsOf = exports.isCmfPage = void 0;
     exports.collectCmfEffects = collectCmfEffects;
     var raw_1 = require_raw();
     var rsc_1 = require_rsc();
@@ -1311,22 +1324,33 @@ var require_cmf = __commonJS({
     var CMF_EFFECT_LIST = "cmf-effect-chunk-list";
     var isCmfPage = (content) => (0, rsc_1.findRscNode)(content.nodes, CMF_EFFECT_LIST) !== null;
     exports.isCmfPage = isCmfPage;
+    var tabsOf = (component) => component.effect_template_name === "LAYOUT_TAB_CONTAINER" ? (0, raw_1.asRecords)(component.tabs) : [];
+    exports.tabsOf = tabsOf;
     function collectCmfEffects(content) {
-      const effects = [];
+      const entries = [];
       const visit = (nodes) => {
         for (const node of nodes) {
-          if (node.component === STREAMING_DATA_COLLECTOR && Array.isArray(node.props.data)) {
-            for (const entry of node.props.data) {
-              if (!(0, raw_1.isRecord)(entry) || entry.type !== "RESOLVED" || !(0, raw_1.isRecord)(entry.component))
+          if (node.component === STREAMING_DATA_COLLECTOR) {
+            for (const entry of (0, raw_1.asRecords)(node.props.data)) {
+              const isTabItem = entry.type === "TAB_ITEM_RESOLVED";
+              if (entry.type !== "RESOLVED" && !isTabItem || !(0, raw_1.isRecord)(entry.component))
                 continue;
-              effects.push({ index: typeof entry.componentIndex === "number" ? entry.componentIndex : effects.length, component: entry.component });
+              const index = (0, raw_1.asNumber)(entry.componentIndex) ?? entries.length;
+              const tabIndex = isTabItem ? (0, raw_1.asNumber)(entry.tabIndex) ?? 0 : null;
+              entries.push({ position: [index, tabIndex ?? -1, (0, raw_1.asNumber)(entry.itemIndex) ?? 0], tabIndex, component: entry.component });
             }
           }
           visit(node.children);
         }
       };
       visit(content.nodes);
-      return effects.sort((a, b) => a.index - b.index).map(({ component }) => component);
+      entries.sort((a, b) => a.position[0] - b.position[0] || a.position[1] - b.position[1] || a.position[2] - b.position[2]);
+      let tabs = [];
+      return entries.map(({ tabIndex, component }) => {
+        if (tabIndex === null)
+          tabs = (0, exports.tabsOf)(component);
+        return { component, tabId: tabIndex === null ? null : (0, raw_1.asString)(tabs[tabIndex]?.id) };
+      });
     }
   }
 });
@@ -1373,33 +1397,40 @@ var require_cmf_page = __commonJS({
     function extractCmfPage(content) {
       if (!(0, cmf_1.isCmfPage)(content))
         return null;
-      return { pageId: content.pageId, tokens: content.tokens, sections: readCmfSections(content).map(({ section }) => section) };
+      return { pageId: content.pageId, tokens: content.tokens, tabs: readTabs(content), sections: readCmfSections(content).map(({ section }) => section) };
+    }
+    function readTabs(content) {
+      return (0, cmf_1.collectCmfEffects)(content).flatMap(({ component }) => (0, cmf_1.tabsOf)(component)).map((tab) => ({ id: (0, raw_1.asString)(tab.id) ?? "", title: (0, raw_1.asString)(tab.title) ?? "" }));
     }
     function readCmfSections(content) {
       const sections = [];
-      readEffects((0, cmf_1.collectCmfEffects)(content), sections, null);
+      const byTab = /* @__PURE__ */ new Map();
+      for (const { component, tabId } of (0, cmf_1.collectCmfEffects)(content))
+        byTab.set(tabId, [...byTab.get(tabId) ?? [], component]);
+      for (const [tabId, effects] of byTab)
+        readEffects(effects, sections, null, tabId);
       return sections.filter(({ section }) => section.blocks.length > 0);
     }
-    function readEffects(effects, sections, layout) {
+    function readEffects(effects, sections, layout, tabId) {
       let current = null;
       for (const effect of effects) {
         const kind = kindOf(effect);
         if (kind === "section-title") {
-          current = { id: (0, raw_1.asString)(effect.id) ?? "", title: readTitle(effect), blocks: [] };
+          current = { id: (0, raw_1.asString)(effect.id) ?? "", tabId, title: readTitle(effect), blocks: [] };
           sections.push({ layout, section: current });
         } else if (kind === "PAGE_LAYOUT") {
-          readEffects((0, raw_1.asRecords)(effect.items), sections, layout ?? { id: (0, raw_1.asString)(effect.id) ?? "" });
+          readEffects((0, raw_1.asRecords)(effect.items), sections, layout ?? { id: (0, raw_1.asString)(effect.id) ?? "" }, tabId);
           current = null;
         } else if (kind === "LOYALTY_POINTS_TRACKER") {
           const header = (0, raw_1.recordOf)(effect.header);
-          sections.push({ layout, section: { id: (0, raw_1.asString)(header.id) ?? "", title: readTitle(header), blocks: [readLoyaltyTracker(effect)] } });
+          sections.push({ layout, section: { id: (0, raw_1.asString)(header.id) ?? "", tabId, title: readTitle(header), blocks: [readLoyaltyTracker(effect)] } });
           current = null;
         } else {
           const block = readBlock(effect);
           if (!block)
             continue;
           if (!current) {
-            current = { id: "id" in block ? block.id : "", title: null, blocks: [] };
+            current = { id: "id" in block ? block.id : "", tabId, title: null, blocks: [] };
             sections.push({ layout, section: current });
           }
           current.blocks.push(block);
@@ -1427,11 +1458,13 @@ var require_cmf_page = __commonJS({
       const kind = kindOf(effect);
       switch (kind) {
         case "CAROUSEL":
+        case "SWIPEABLE_STACK_CONTAINER":
+        case "PAGINATED_CONTAINER":
         case "LIST": {
           const items = readItems(effect.items);
           if (items.length === 0)
             return null;
-          return { type: kind === "CAROUSEL" ? "carousel" : "list", id, density: (0, raw_1.asString)(effect.density), items };
+          return { type: kind === "LIST" ? "list" : "carousel", id, density: (0, raw_1.asString)(effect.density), items };
         }
         case "TEXT_BLOCK": {
           const markdown = (0, raw_1.asString)(effect.markdown) ?? "";
@@ -1440,11 +1473,20 @@ var require_cmf_page = __commonJS({
         }
         case "DIVIDER":
           return { type: "divider" };
+        case "TAB_CONTAINER":
+          return readTabsBlock(effect, id);
         case "PROMOBOX":
           return readPersonalPromotions(effect, id);
         default:
           return null;
       }
+    }
+    function readTabsBlock(effect, id) {
+      const tabs = (0, raw_1.asRecords)(effect.items).flatMap((tab) => {
+        const block = readBlock(tab);
+        return block ? [{ id: (0, raw_1.asString)(tab.id) ?? "", title: (0, raw_1.asString)(tab.tab_name) ?? "", block }] : [];
+      });
+      return tabs.length > 0 ? { type: "tabs", id, tabs } : null;
     }
     function readItems(value) {
       return (0, raw_1.asArray)(value).flatMap((item) => {
@@ -1590,20 +1632,21 @@ var require_service = __commonJS({
        * Pages known to be RSC: `home_page_root`, `category-tree-root`, `subcategory-page?category_id=<id>`,
        * `category-product-overview?category_id=<id>`, `promotion-category-page?category_id=<id>`,
        * `profile-root`, `promo-page-root`, `promo-group-deep-dive?promo_group_id=<id>`,
-       * `search-page-results?search_term=<term>`, `search-page-index`, `meals-category-page`,
-       * `meals-category-group-page`, `basket-recommendations-root`,
+       * `search-page-results?search_term=<term>`, `search-page-index`, `meals-page-root`,
+       * `meals-category-page`, `meals-category-group-page`, `purchases-page-root`,
+       * `purchased-deep-dive-page`, `basket-recommendations-root`,
        * `unavailability-replacements-page-root`, `product-details-page-root?id=<selling_unit_id>`
        * and most theme pages.
        *
-       * Of these, `home_page_root`, `promo-page-root`, the theme pages and pages such as
-       * `nl-stats-2026` are CMF pages: their content is data that one client component renders, not a
+       * Of these, `home_page_root`, `promo-page-root`, `meals-page-root`, `purchases-page-root`, the theme pages
+       * and pages such as `nl-stats-2026` are CMF pages: their content is data that one client component renders, not a
        * tree of components. `getHomePage` and `catalog.getProductPage` read them into a {@link CmfPage}.
        *
-       * Pages known to be Fusion: `purchases-page-root`, `meals-page-root`, `cookbook-page-content`,
+       * Pages known to be Fusion: `cookbook-page-content`,
        * `slot-selector-root`, `parcels-overview-page-root`, `aisle-deep-dive?aisle_id=<id>`,
        * `selling-group-details-page?selling_group_id=<id>` and
        * `parcel-tracking-page-root?parcel_id=<id>`.
-       * @param {string} pageId The page id, optionally with query params, e.g. `purchases-page-root`.
+       * @param {string} pageId The page id, optionally with query params, e.g. `cookbook-page-content`.
        */
       getPage(pageId) {
         return this.pages.getPage(pageId);
@@ -1673,10 +1716,10 @@ var require_page_client = __commonJS({
     exports.PageClient = void 0;
     var page_format_error_1 = require_page_format_error();
     var rsc_1 = require_rsc();
+    var serverActionIds = /* @__PURE__ */ new Map();
     var PageClient = class {
       constructor(http) {
         this.http = http;
-        this.serverActionIds = /* @__PURE__ */ new Map();
       }
       /**
        * Fetches a page in whichever format Picnic serves it. An RSC page comes with the page's
@@ -1768,7 +1811,7 @@ var require_page_client = __commonJS({
        * Finds the id of a server action, e.g. `fetchSearchResults`, the way the app does: in the
        * client chunks of the component that calls it. The chunks are downloaded in parallel; the first
        * one (in module order) that contains the action wins. Chunks are immutable (their ids contain a
-       * hash), so the result per chunk is cached for the lifetime of the client.
+       * hash), so the result per chunk is cached for the lifetime of the process.
        * @param {RscPage} page The page that renders the component.
        * @param {string} modulePath The end of the component's path, e.g. `search-page-content/results/index.tsx`.
        * @param {string} actionName The action's function name, e.g. `fetchSearchResults`.
@@ -1779,10 +1822,10 @@ var require_page_client = __commonJS({
         const chunks = (0, rsc_1.findRscModuleChunks)(page, modulePath).filter((chunk) => !chunk.startsWith("client-components.") && !chunk.startsWith("shared-node_modules_"));
         const actionIds = await Promise.all(chunks.map(async (chunk) => {
           const cacheKey = `${chunk}#${actionName}`;
-          if (!this.serverActionIds.has(cacheKey)) {
-            this.serverActionIds.set(cacheKey, pattern.exec(await this.getClientChunk(chunk))?.[0] ?? null);
+          if (!serverActionIds.has(cacheKey)) {
+            serverActionIds.set(cacheKey, pattern.exec(await this.getClientChunk(chunk))?.[0] ?? null);
           }
-          return this.serverActionIds.get(cacheKey) ?? null;
+          return serverActionIds.get(cacheKey) ?? null;
         }));
         return actionIds.find((actionId) => actionId !== null) ?? null;
       }
@@ -2101,12 +2144,16 @@ var require_favorites = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.extractFavorites = extractFavorites;
+    exports.extractRscFavorites = extractRscFavorites;
     exports.extractFavoritesInAisle = extractFavoritesInAisle;
     var pml_1 = require_pml();
+    var cmf_page_1 = require_cmf_page();
     var tiles_1 = require_tiles();
     var AISLE_TAB_ID_PREFIX = "aisles-segment-control-";
     var AISLE_ID_PREFIX = "aisle-";
     var MORE_BUTTON_ID_PREFIX = "core-vertical-tiles-more-button-pml";
+    var RSC_AISLE_LAYOUT = /^(.+)-aisle$/;
+    var RSC_FAVORITES_BLOCK_ID = "for-you-carousel";
     function extractFavorites(page) {
       const aisles = [];
       (0, pml_1.walkNodes)(page, (node) => {
@@ -2122,6 +2169,24 @@ var require_favorites = __commonJS({
           products: block ? (0, tiles_1.collectFusionProductTiles)(block, (n) => n.type === "SUSPENSE") : [],
           complete: block !== null && (0, pml_1.findNodeByIdPrefix)(block, MORE_BUTTON_ID_PREFIX) === null
         });
+      });
+      return { aisles };
+    }
+    function extractRscFavorites(content) {
+      const aisles = (0, cmf_page_1.readCmfSections)(content).flatMap(({ layout, section }) => {
+        const id = layout?.id.match(RSC_AISLE_LAYOUT)?.[1].toUpperCase();
+        if (!id)
+          return [];
+        const blocks = section.blocks.flatMap((block) => block.type === "tabs" ? block.tabs.map((tab) => tab.block) : [block]);
+        const items = blocks.flatMap((block) => "items" in block && block.id === RSC_FAVORITES_BLOCK_ID ? block.items : []);
+        return [
+          {
+            id,
+            title: section.title?.text ?? id,
+            products: items.flatMap((item) => item.type === "product" ? [item.product] : []),
+            complete: items.length > 0 && !items.some((item) => item.type === "more")
+          }
+        ];
       });
       return { aisles };
     }
@@ -2743,6 +2808,7 @@ var require_service4 = __commonJS({
     var comparison_price_1 = require_comparison_price();
     var SEARCH_PARAMS_MODULE = "search-page-params/search-page-params-provider.tsx";
     var SEARCH_RESULTS_MODULE = "search-page-content/results/index.tsx";
+    var SEARCH_CONTENT_MODULE = "search-page-content/index.tsx";
     var CatalogService = class {
       constructor(http, pages) {
         this.http = http;
@@ -2811,10 +2877,12 @@ var require_service4 = __commonJS({
       /**
        * Returns the products the customer buys, per aisle, as the app's "Favorieten" tab shows them
        * (`purchases-page-root`). Long aisles and the last aisles are incomplete (`complete: false`);
-       * {@link getFavoritesInAisle} returns an aisle's full list.
+       * {@link getFavoritesInAisle} returns an aisle's full list. Picnic serves the page as RSC; the Fusion
+       * reader stays for accounts that still get a Fusion page.
        */
       async getFavorites() {
-        return (0, favorites_1.extractFavorites)(await this.pages.getFusionPage("purchases-page-root"));
+        const page = await this.pages.getPage("purchases-page-root");
+        return page.format === "rsc" ? (0, favorites_1.extractRscFavorites)(page.content) : (0, favorites_1.extractFavorites)(page.page);
       }
       /**
        * Returns all products the customer buys in one aisle (`aisle-deep-dive`).
@@ -2870,11 +2938,24 @@ var require_service4 = __commonJS({
         return (0, search_1.extractSearchResults)(root[3] ?? {});
       }
       /**
-       * Returns suggestions for Picnic products matching the query.
+       * Returns suggestions for a search term the way the app does while the user types: with the
+       * `fetchSuggestions` server action of the search page (`search-page-index`). Terms the user
+       * searched for before are among them. An empty query has no suggestions.
+       *
+       * Accounts that get the search page as Fusion have no such action; for those this uses `/suggest`,
+       * the route the app called before 1.254.0.
        * @param {string} query The keywords for suggestions.
        */
-      getSuggestions(query) {
-        return this.http.sendRequest("GET", `/suggest?search_term=${encodeURIComponent(query)}`);
+      async getSuggestions(query) {
+        const loaded = await this.pages.load("search-page-index");
+        if (loaded.format === "fusion")
+          return (0, search_1.extractSuggestions)(await this.http.sendRequest("GET", `/suggest?search_term=${encodeURIComponent(query)}`));
+        const page = loaded.payload;
+        const actionId = await this.pages.findServerActionId(page, SEARCH_CONTENT_MODULE, "fetchSuggestions");
+        if (!actionId)
+          throw new Error("The search page has no fetchSuggestions action");
+        const suggestions = await this.pages.runServerAction(actionId, [query], page.version);
+        return (0, search_1.extractSuggestions)((0, rsc_1.decodeRscValue)(suggestions, suggestions.rows["0"]));
       }
       /**
        * Returns a product as the app's product page shows it (`product-details-page-root`): name,
@@ -3887,6 +3968,8 @@ var require_service11 = __commonJS({
       /**
        * Returns the content shown on the search empty-state screen (no results).
        * Returned in PML (Picnic Markup Language) format.
+       * @deprecated The app doesn't use this route since 1.254.0, so Picnic can remove it. The search
+       * page shows its own empty state; there is no replacement.
        */
       getSearchEmptyState() {
         return this.http.sendRequest("GET", `/content/search_empty_state`, null, { includePicnicHeaders: true });
@@ -4173,6 +4256,41 @@ var require_recipe = __commonJS({
   }
 });
 
+// node_modules/picnic-api/lib/domains/recipe/overview.js
+var require_overview = __commonJS({
+  "node_modules/picnic-api/lib/domains/recipe/overview.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.extractRscRecipeOverview = extractRscRecipeOverview;
+    var cmf_page_1 = require_cmf_page();
+    var lists_1 = require_lists();
+    function shownItems(block) {
+      if (block.type === "tabs")
+        return { pill: block.tabs[0].title, items: shownItems(block.tabs[0].block).items };
+      return { pill: null, items: "items" in block ? block.items : [] };
+    }
+    function extractRscRecipeOverview(content) {
+      const overview = { sections: [], categorySections: [] };
+      for (const { section } of (0, cmf_page_1.readCmfSections)(content)) {
+        const title = section.title?.text ?? "";
+        for (const block of section.blocks) {
+          const { pill, items } = shownItems(block);
+          const recipes = items.flatMap((item) => item.type === "recipe" ? [item.recipe] : []);
+          if (recipes.length > 0)
+            overview.sections.push({ title, pill, recipes });
+          const categories = items.flatMap((item) => {
+            const link = item.type === "link" && item.link.deeplink ? (0, lists_1.categoryLink)(item.link.deeplink, item.link.title, item.link.imageId) : null;
+            return link ? [link] : [];
+          });
+          if (categories.length > 0)
+            overview.categorySections.push({ title, categories });
+        }
+      }
+      return overview;
+    }
+  }
+});
+
 // node_modules/picnic-api/lib/domains/recipe/service.js
 var require_service12 = __commonJS({
   "node_modules/picnic-api/lib/domains/recipe/service.js"(exports) {
@@ -4183,15 +4301,12 @@ var require_service12 = __commonJS({
     var recipe_1 = require_recipe();
     var pml_1 = require_pml();
     var lists_1 = require_lists();
+    var overview_1 = require_overview();
     var RecipeService = class {
       constructor(http, pages, catalog) {
         this.http = http;
         this.pages = pages;
         this.catalog = catalog;
-      }
-      /** Fetches the cookbook home (`meals-page-root`, Fusion). */
-      getRecipesPage() {
-        return this.pages.getFusionPage("meals-page-root");
       }
       /**
        * Fetches the cookbook page (`cookbook-page-content`, Fusion), which lists the user's recipes
@@ -4225,10 +4340,12 @@ var require_service12 = __commonJS({
       /**
        * Returns the cookbook home as the app shows it: the rows of recipes (each with its selected
        * filter pill) and the category tree, whose links open {@link getRecipeCategory} and
-       * {@link getRecipeCategoryGroup}.
+       * {@link getRecipeCategoryGroup}. Picnic serves the page (`meals-page-root`) as RSC; the Fusion
+       * reader stays for accounts that still get a Fusion page.
        */
       async getRecipeOverview() {
-        return (0, lists_1.extractRecipeOverview)(await this.getRecipesPage());
+        const page = await this.pages.getPage("meals-page-root");
+        return page.format === "rsc" ? (0, overview_1.extractRscRecipeOverview)(page.content) : (0, lists_1.extractRecipeOverview)(page.page);
       }
       /**
        * Returns the recipes of a category, from `meals-category-page`. Picnic serves the page as RSC
@@ -7463,9 +7580,15 @@ function themePage() {
   return {
     pageId: "theme-page-root",
     tokens: {},
+    // Like the home page's "Supermarkt" and "Versmarkt": the first section is outside the tabs.
+    tabs: [
+      { id: "tab_cook", title: "Koken" },
+      { id: "tab_more", title: "Ontdekken" }
+    ],
     sections: [
       {
         id: "winter_title",
+        tabId: null,
         title: { text: "Stamppot & soep", deeplink: null, label: null, laurel: null, large: true },
         blocks: [
           { type: "text", id: "winter_intro", text: "Warm de week door met stamppot en soep.", fontSize: null, bold: false },
@@ -7474,12 +7597,24 @@ function themePage() {
       },
       {
         id: "winter_recipes_title",
+        tabId: "tab_cook",
         title: { text: "Klaar in 30 min", deeplink: deeplink("meals-page-root"), label: null, laurel: null, large: false },
-        blocks: [{ type: "carousel", id: "winter_recipes", density: null, items: RECIPES.slice(0, 2).map(recipe) }]
+        // Filter pills, as on the cookbook home.
+        blocks: [
+          {
+            type: "tabs",
+            id: "winter_recipe_pills",
+            tabs: [
+              { id: "pill_for_you", title: "Voor jou", block: { type: "carousel", id: "winter_recipes", density: null, items: RECIPES.slice(0, 2).map(recipe) } },
+              { id: "pill_new", title: "Nieuw", block: { type: "carousel", id: "winter_recipes_new", density: null, items: RECIPES.slice(2, 3).map(recipe) } }
+            ]
+          }
+        ]
       },
-      { id: "", title: null, blocks: [{ type: "divider" }] },
+      { id: "", tabId: "tab_more", title: null, blocks: [{ type: "divider" }] },
       {
         id: "winter_more_title",
+        tabId: "tab_more",
         title: { text: "Snel naar", deeplink: null, label: { text: "Acties", colorScheme: "promo" }, laurel: null, large: false },
         blocks: [
           {
@@ -7846,7 +7981,7 @@ async function POST(request) {
   }
   try {
     const client = buildPicnicClient(token.trim(), countryCode);
-    await client.catalog.getSuggestions("");
+    await client.app.getBootstrapData();
     const response = NextResponse.json({ success: true });
     response.cookies.set(AUTH_COOKIE_NAME, token.trim(), {
       httpOnly: true,
@@ -7917,7 +8052,7 @@ async function POST2(request) {
       return response2;
     }
     const validatedClient = buildPicnicClient(authKey, countryCode);
-    await validatedClient.catalog.getSuggestions("");
+    await validatedClient.app.getBootstrapData();
     const response = NextResponse.json({ success: true });
     response.cookies.set(AUTH_COOKIE_NAME, authKey, {
       httpOnly: true,
@@ -7983,7 +8118,7 @@ async function POST4(request) {
       });
     }
     const validatedClient = buildPicnicClient(authKey, countryCode);
-    await validatedClient.catalog.getSuggestions("");
+    await validatedClient.app.getBootstrapData();
     const response = NextResponse.json({ success: true });
     response.cookies.set(AUTH_COOKIE_NAME, authKey, {
       httpOnly: true,
@@ -12229,11 +12364,9 @@ async function GET30(request) {
   }
   try {
     const client = buildPicnicClient(token, countryCode);
-    const rawSuggestions = await client.catalog.getSuggestions(query);
-    const suggestions = rawSuggestions.map((s) => ({
-      id: s.id,
-      suggestion: s.suggestion
-    }));
+    const suggestions = (await client.catalog.getSuggestions(query)).map(
+      ({ id, suggestion }) => ({ id, suggestion })
+    );
     return NextResponse.json({ suggestions, query });
   } catch (error2) {
     if (isApiAuthError(error2)) {
@@ -12385,7 +12518,7 @@ function startDesk(env = process.env) {
     pictureCacheMb,
     allowedUsers,
     ingressOnly: env.INGRESS_ONLY === "1",
-    version: true ? "1.0.11" : "dev",
+    version: true ? "1.0.12" : "dev",
     routes: VENDORED_ROUTES,
     demo: demo ? demoShop() : void 0
   });

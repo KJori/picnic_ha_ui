@@ -6,9 +6,9 @@
  * links and offers as labels that open the page they point to, routed by
  * picnic-web's own deep-link resolver.
  */
-import { Fragment, useMemo } from "react";
+import { Fragment, useMemo, useState } from "react";
 
-import type { CmfBlock, CmfItem, CmfPage, CmfSectionTitle } from "@/lib/cmf/cmf-page-types";
+import type { CmfBlock, CmfItem, CmfPage, CmfSection, CmfSectionTitle } from "@/lib/cmf/cmf-page-types";
 import { resolveDeepLinkRoute } from "@/lib/core/deep-link-route";
 import type { RecipeItem } from "@/lib/core/types";
 import { mapProductTile } from "@/lib/product/map-product-tile";
@@ -134,9 +134,36 @@ function Title({ title }: { title: CmfSectionTitle }) {
   return <h3>{route ? <a href={href(route)}>{label}{text}</a> : <>{label}{text}</>}</h3>;
 }
 
+/**
+ * A row with filter pills ("Voor jou", "Nieuw" on the cookbook home): the
+ * pills, and the block of the chosen one, the first at first.
+ */
+function Pills({ block, tokens }: { block: Extract<CmfBlock, { type: "tabs" }>; tokens: Record<string, string> }) {
+  const tabs = block.tabs.filter((tab) => shows(tab.block));
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const open = tabs.find((tab) => tab.id === picked) ?? tabs[0];
+  if (!open) return null;
+  return (
+    <>
+      {tabs.length > 1 && (
+        <div className="chips cmf-pills">
+          {tabs.map((tab) => (
+            <button key={tab.id} type="button" className="chip" aria-pressed={tab.id === open.id} onClick={() => setPicked(tab.id)}>
+              {tab.title}
+            </button>
+          ))}
+        </div>
+      )}
+      <Block key={open.id} block={open.block} tokens={tokens} />
+    </>
+  );
+}
+
 function Block({ block, tokens }: { block: CmfBlock; tokens: Record<string, string> }) {
   const { t } = useT();
   switch (block.type) {
+    case "tabs":
+      return <Pills block={block} tokens={tokens} />;
     case "carousel":
     case "list":
       return <Items items={block.items} tokens={tokens} />;
@@ -178,17 +205,16 @@ function Block({ block, tokens }: { block: CmfBlock; tokens: Record<string, stri
 function shows(block: CmfBlock): boolean {
   if (block.type === "carousel" || block.type === "list" || block.type === "personalPromotions") return block.items.length > 0;
   if (block.type === "text") return block.text.trim() !== "";
+  if (block.type === "tabs") return block.tabs.some((tab) => shows(tab.block));
   return true;
 }
 
-/** A CMF page on the shelf: its sections in Picnic's order. */
-export function CmfPageView({ page }: { page: CmfPage }) {
-  const { t } = useT();
-  const sections = (Array.isArray(page.sections) ? page.sections : []).filter(
-    (section) => section.title || section.blocks.some(shows)
-  );
-  if (!sections.length) return <Hint>{t.noProductsInCategory}</Hint>;
-  const tokens = page.tokens ?? {};
+/** Does the section show anything? */
+function showsSection(section: CmfSection): boolean {
+  return section.title !== null || section.blocks.some(shows);
+}
+
+function Sections({ sections, tokens }: { sections: CmfSection[]; tokens: Record<string, string> }) {
   return (
     <>
       {sections.map((section, index) => (
@@ -201,6 +227,39 @@ export function CmfPageView({ page }: { page: CmfPage }) {
           ))}
         </section>
       ))}
+    </>
+  );
+}
+
+/**
+ * A CMF page on the shelf: its sections in Picnic's order. A page with tabs
+ * (the home page has "Supermarkt" and "Versmarkt") shows the sections outside
+ * the tabs, the tabs, and the sections of the open tab, the first one at first,
+ * as picnic-web does. A section in a tab the page does not list counts as
+ * outside the tabs, so nothing Picnic sends goes missing.
+ */
+export function CmfPageView({ page }: { page: CmfPage }) {
+  const { t } = useT();
+  const all = (Array.isArray(page.sections) ? page.sections : []).filter(showsSection);
+  const tabs = (Array.isArray(page.tabs) ? page.tabs : []).filter((tab) => all.some((section) => section.tabId === tab.id));
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  if (!all.length) return <Hint>{t.noProductsInCategory}</Hint>;
+  const tokens = page.tokens ?? {};
+  const open = tabs.find((tab) => tab.id === picked) ?? tabs[0];
+  const outside = all.filter((section) => !tabs.some((tab) => tab.id === section.tabId));
+  return (
+    <>
+      <Sections sections={outside} tokens={tokens} />
+      {tabs.length > 0 && (
+        <div className="chips cmf-tabs">
+          {tabs.map((tab) => (
+            <button key={tab.id} type="button" className="chip" aria-pressed={tab.id === open?.id} onClick={() => setPicked(tab.id)}>
+              {tab.title}
+            </button>
+          ))}
+        </div>
+      )}
+      {open && <Sections key={open.id} sections={all.filter((section) => section.tabId === open.id)} tokens={tokens} />}
     </>
   );
 }

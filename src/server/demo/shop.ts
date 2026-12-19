@@ -631,9 +631,15 @@ function themePage(): CmfPage {
   return {
     pageId: "theme-page-root",
     tokens: {},
+    // Like the home page's "Supermarkt" and "Versmarkt": the first section is outside the tabs.
+    tabs: [
+      { id: "tab_cook", title: "Koken" },
+      { id: "tab_more", title: "Ontdekken" },
+    ],
     sections: [
       {
         id: "winter_title",
+        tabId: null,
         title: { text: "Stamppot & soep", deeplink: null, label: null, laurel: null, large: true },
         blocks: [
           { type: "text", id: "winter_intro", text: "Warm de week door met stamppot en soep.", fontSize: null, bold: false },
@@ -642,12 +648,24 @@ function themePage(): CmfPage {
       },
       {
         id: "winter_recipes_title",
+        tabId: "tab_cook",
         title: { text: "Klaar in 30 min", deeplink: deeplink("meals-page-root"), label: null, laurel: null, large: false },
-        blocks: [{ type: "carousel", id: "winter_recipes", density: null, items: RECIPES.slice(0, 2).map(recipe) }],
+        // Filter pills, as on the cookbook home.
+        blocks: [
+          {
+            type: "tabs",
+            id: "winter_recipe_pills",
+            tabs: [
+              { id: "pill_for_you", title: "Voor jou", block: { type: "carousel", id: "winter_recipes", density: null, items: RECIPES.slice(0, 2).map(recipe) } },
+              { id: "pill_new", title: "Nieuw", block: { type: "carousel", id: "winter_recipes_new", density: null, items: RECIPES.slice(2, 3).map(recipe) } },
+            ],
+          },
+        ],
       },
-      { id: "", title: null, blocks: [{ type: "divider" }] },
+      { id: "", tabId: "tab_more", title: null, blocks: [{ type: "divider" }] },
       {
         id: "winter_more_title",
+        tabId: "tab_more",
         title: { text: "Snel naar", deeplink: null, label: { text: "Acties", colorScheme: "promo" }, laurel: null, large: false },
         blocks: [
           {
