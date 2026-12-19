@@ -76,7 +76,8 @@ basket as a till receipt on the right.
   opens Picnic's offers page: the products on offer, and a card for each offer
   on several products that opens its products. Theme pages (seasonal pages,
   meal kits) show their sections in Picnic's order: products, recipes, and
-  links that open the page they point to.
+  links that open the page they point to. A page Picnic divides over tabs, or
+  a row with filter pills, shows the first one; click another to switch.
 - **Products**: click one for its page: pictures, description, allergens,
   ingredients, nutrition, "more for less" offers and similar products. The
   star saves a product under **Saved**. Under each product: its size and the

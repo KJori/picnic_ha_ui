@@ -233,9 +233,11 @@ describe("Picnic Desk in a browser", () => {
     await signIn(page);
     await page.locator(".views").getByRole("link", { name: "Categories" }).click();
     await page.locator(".aisles").getByRole("link", { name: /Winterse klassiekers/ }).click();
-    // The sections in Picnic's order, each with its title.
+    // The sections in Picnic's order, each with its title: the one outside the tabs, then the first tab's.
     await page.locator(".cmf-section > h3").first().waitFor();
-    assert.deepEqual(await page.locator(".cmf-section > h3").allTextContents(), ["Stamppot & soep", "Klaar in 30 min", "ActiesSnel naar"]);
+    assert.deepEqual(await page.locator(".cmf-section > h3").allTextContents(), ["Stamppot & soep", "Klaar in 30 min"]);
+    assert.deepEqual(await page.locator(".cmf-tabs .chip").allTextContents(), ["Koken", "Ontdekken"]);
+    assert.equal(await page.locator(".cmf-tabs .chip[aria-pressed=true]").textContent(), "Koken");
     await page.getByText("Warm de week door met stamppot en soep.").waitFor();
     assert.equal(await page.locator(".aisle[aria-current=page]").textContent(), "Winterse klassiekers");
     // Its products go in the basket like any other.
@@ -244,12 +246,23 @@ describe("Picnic Desk in a browser", () => {
     await line(page, "s1001").waitFor();
     // Its recipes are recipe cards.
     assert.equal(await page.locator(".cmf-section .recipe-card").count(), 2);
+    // A row with filter pills shows the first pill's recipes, then another's.
+    assert.equal(await page.locator(".cmf-pills .chip[aria-pressed=true]").textContent(), "Voor jou");
+    await page.locator(".cmf-pills").getByRole("button", { name: "Nieuw" }).click();
+    await page.locator(".cmf-section .recipe-card").filter({ hasText: "Tomatensoep met croissant" }).waitFor();
+    assert.equal(await page.locator(".cmf-section .recipe-card").count(), 1);
     await shot(page, "02b-theme-page");
+    // The other tab shows its own sections instead.
+    await page.locator(".cmf-tabs").getByRole("button", { name: "Ontdekken" }).click();
+    await page.locator(".cmf-tabs .chip[aria-pressed=true]").filter({ hasText: "Ontdekken" }).waitFor();
+    assert.deepEqual(await page.locator(".cmf-section > h3").allTextContents(), ["Stamppot & soep", "ActiesSnel naar"]);
     // Its links open the page they point to, routed as picnic-web routes Picnic's deep links.
     await page.locator(".cmf-jump").filter({ hasText: "Soep seizoen" }).click();
     await page.waitForURL(/#\/categories\/21001$/);
     await cell(page, "s1001").waitFor();
     await page.goBack();
+    // Back on the page, the first tab is open again.
+    await page.locator(".cmf-tabs").getByRole("button", { name: "Ontdekken" }).click();
     await page.locator(".cmf-jump").filter({ hasText: "Alle acties" }).click();
     await page.getByRole("heading", { name: "Offers" }).waitFor();
     await page.goBack();

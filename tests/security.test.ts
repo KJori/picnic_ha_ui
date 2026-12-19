@@ -44,7 +44,7 @@ async function as(user: Record<string, string>, path: string, init: { method?: s
 async function startAsHomeAssistant(allowedUsers: string[] = []) {
   // The tests connect from 127.0.0.1, so that plays Home Assistant's gateway.
   desk = await runDesk({ ingressOnly: true, gateway: "127.0.0.1", allowedUsers });
-  picnic.on("GET", /^\/suggest/, json([]));
+  picnic.on("GET", "/bootstrap", json({}));
   picnic.on("GET", /^\/cart/, json({ type: "ORDER", id: "shopping_cart", items: [], total_count: 0, total_price: 0 }));
 }
 
@@ -147,7 +147,7 @@ describe("the Picnic account belongs to whoever connected it", () => {
 
   test("user headers are ignored when anyone could have sent them", async () => {
     desk = await runDesk(); // not behind Home Assistant: no gateway to trust
-    picnic.on("GET", /^\/suggest/, json([]));
+    picnic.on("GET", "/bootstrap", json({}));
     picnic.on("GET", /^\/cart/, json({ type: "ORDER", id: "shopping_cart", items: [], total_count: 0, total_price: 0 }));
     await as(ANNA, "/api/auth/login", { method: "POST", body: { token: "anna-token", countryCode: "NL" } });
     assert.equal(JSON.parse(readFileSync(join(desk.dataDir, "auth.json"), "utf8")).owner, undefined);
