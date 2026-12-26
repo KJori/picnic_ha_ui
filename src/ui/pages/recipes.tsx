@@ -351,13 +351,16 @@ function ShoppingList({ recipeIds, people, onClose }: { recipeIds: string[]; peo
             <div className="shopping-list">
               {data.recipes.map((recipe) => {
                 const items = data.items.filter((item) => item.ownerRecipeId === recipe.id);
-                if (!items.length) return null;
+                // What can't be ordered is listed under the first recipe that uses it, as picnic-web does.
+                const unavailable = (data.unavailableItems ?? []).filter((item) => item.usedInRecipeIds[0] === recipe.id);
+                if (!items.length && !unavailable.length) return null;
+                const sharedWith = (usedIn: string[]) => data.recipes.find((r) => r.id !== recipe.id && usedIn.includes(r.id));
                 return (
                   <section key={recipe.id}>
                     <h3>{recipe.name}</h3>
                     <ul className="ingredients">
                       {items.map((item) => {
-                        const shared = data.recipes.find((r) => r.id !== item.ownerRecipeId && item.usedInRecipeIds.includes(r.id));
+                        const shared = sharedWith(item.usedInRecipeIds);
                         return (
                           <li key={item.ownerSellingUnitId} className="ingredient">
                             <Img id={item.imageId} name={item.name} />
@@ -370,6 +373,19 @@ function ShoppingList({ recipeIds, people, onClose }: { recipeIds: string[]; peo
                           </li>
                         );
                       })}
+                      {unavailable.map((item) => {
+                        const shared = sharedWith(item.usedInRecipeIds);
+                        return (
+                          <li key={`unavailable-${item.id}`} className="ingredient unavailable">
+                            <Img id={item.imageId} name={item.name} />
+                            <span className="what">
+                              <b>{item.name}</b>
+                              <span className="gone">{item.unavailableReason ?? t.recipeEditUnavailable}</span>
+                              {shared && <span>{t.mealPlanSharedWith.replace("{recipe}", shared.name)}</span>}
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ul>
                   </section>
                 );
@@ -379,7 +395,7 @@ function ShoppingList({ recipeIds, people, onClose }: { recipeIds: string[]; peo
               <span className="recipe-total">
                 {t.mealPlanTotal}: {money(data.totalPriceCents)}
               </span>
-              <button type="button" className="primary" disabled={adding !== "idle"} onClick={() => void addAll(data)}>
+              <button type="button" className="primary" disabled={adding !== "idle" || data.items.length === 0} onClick={() => void addAll(data)}>
                 {adding === "adding" ? t.mealPlanAddingToCart : adding === "done" ? t.mealPlanAddedToCart : t.mealPlanAddAllToCart}
               </button>
             </div>

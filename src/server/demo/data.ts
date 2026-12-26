@@ -314,6 +314,7 @@ export const RECIPES: RecipeInput[] = [
       { product: "s1015", slot: slot(2), quantity: 1, text: "1 stuk" },
       { product: "s1003", slot: slot(3), quantity: 1, text: "4 stuks" },
       { product: "s1026", slot: slot(4), quantity: 1, text: "handje" },
+      { product: "s1007", slot: slot(5), quantity: 1, text: "4 el" },
     ],
     steps: ["Fruit de ui.", "Voeg de tomaten toe en laat 20 minuten trekken.", "Pureer en serveer met croissants."],
   },
@@ -339,6 +340,8 @@ export function recipeIngredients(recipe: RecipeInput, portions: number): Recipe
       recipePackageSize: product.unitQuantity,
       originalPrice: product.originalPrice,
       priceRanges: product.priceRanges,
+      isUnavailable: product.isUnavailable,
+      unavailableReason: product.unavailableReason,
     };
   });
 }

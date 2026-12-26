@@ -11,7 +11,7 @@ import { after, afterEach, beforeEach, describe, test } from "node:test";
 
 import { fromGateway, pageBase } from "../src/server/app";
 import { installFetchTimeout } from "../src/server/fetch-timeout";
-import { FAKE_SAFE_FETCH, FakePicnic, fakeAppSearch, fakeFusionSearch, fixture, fusionSearchTile, json, runDesk, searchTile, signIn, type Running } from "./helpers";
+import { BOOTSTRAP, FAKE_SAFE_FETCH, FakePicnic, fakeAppSearch, fakeFusionSearch, fixture, fusionSearchTile, json, runDesk, searchTile, signIn, type Running } from "./helpers";
 
 let picnic: FakePicnic;
 let desk: Running;
@@ -105,12 +105,12 @@ describe("the door", () => {
 
 describe("signing in", () => {
   test("a token is checked with Picnic, kept on the server only, and used from then on", async () => {
-    picnic.on("GET", /^\/suggest/, json([]));
+    picnic.on("GET", "/bootstrap", json(BOOTSTRAP));
     const login = await desk.post("/api/auth/login", { token: " secret-token ", countryCode: "DE" });
     assert.deepEqual(login.body, { success: true });
     assert.deepEqual(login.headers.getSetCookie(), [], "no cookie reaches the browser");
-    assert.equal(picnic.last("/suggest")?.headers.get("x-picnic-auth"), "secret-token");
-    assert.equal(picnic.last("/suggest")?.url.hostname, "storefront-prod.de.picnicinternational.com");
+    assert.equal(picnic.last("/bootstrap")?.headers.get("x-picnic-auth"), "secret-token");
+    assert.equal(picnic.last("/bootstrap")?.url.hostname, "storefront-prod.de.picnicinternational.com");
 
     const saved = JSON.parse(readFileSync(join(desk.dataDir, "auth.json"), "utf8"));
     assert.equal(saved.token, "secret-token");
@@ -128,7 +128,7 @@ describe("signing in", () => {
   });
 
   test("a token Picnic refuses is not kept", async () => {
-    picnic.on("GET", /^\/suggest/, json({ error: { code: "AUTH_INVALID", message: "Unauthorized" } }, { status: 401 }));
+    picnic.on("GET", "/bootstrap", json({ error: { code: "AUTH_INVALID", message: "Unauthorized" } }, { status: 401 }));
     const login = await desk.post("/api/auth/login", { token: "bad" });
     assert.deepEqual(login.body, { success: false, error: "TOKEN_INVALID" });
     assert.equal((await desk.get("/api/desk/state")).body.signedIn, false);
@@ -163,7 +163,7 @@ describe("signing in", () => {
         ? json({}, { headers: { "x-picnic-auth": "full-456" } })
         : json({ error: { message: "Invalid code" } }, { status: 400 })
     );
-    picnic.on("GET", /^\/suggest/, json([]));
+    picnic.on("GET", "/bootstrap", json(BOOTSTRAP));
     const wrong = await desk.post("/api/auth/verify-2fa", { code: "000000", partialToken: "forged" });
     assert.equal(wrong.body.success, false);
     assert.equal(picnic.last("/user/2fa/verify")!.headers.get("x-picnic-auth"), "partial-123", "the browser cannot pick the token");
@@ -468,6 +468,33 @@ describe("picnic-web's parsers on Picnic's real answers", () => {
     assert.equal(script.headers.get("x-picnic-auth"), null);
     const action = picnic.last("/pages/action/")!;
     assert.equal(JSON.parse(JSON.parse(action.body!).params)[0].searchId, "id-1");
+  });
+
+  // picnic-api 5.9 asks for suggestions as the app does since it dropped /suggest:
+  // the search page's fetchSuggestions action, named in the page's script.
+  test("search suggestions: the search page's fetchSuggestions action, as the app does it", async () => {
+    const rsc = (text: string) => new Response(text, { headers: { "content-type": "text/x-component" } });
+    picnic.on(
+      "GET",
+      "/pages/search-page-index",
+      rsc(['1:I["./pages/search/search-page-content/index.tsx",["content.1"],"SearchPageContent"]', '0:["$","$L1",null,{}]'].join("\n"))
+    );
+    picnic.on("GET", "/bootstrap", json(BOOTSTRAP));
+    picnic.on("GET", "/store/content.1.script.bundle", new Response('callServer("act_fetchSuggestions_a1b2c3")', { headers: { "content-type": "application/octet-stream" } }));
+    picnic.on("POST", "/pages/action/act_fetchSuggestions_a1b2c3", () =>
+      rsc(`0:${JSON.stringify([{ suggestion: "tomaat" }, { suggestion: "tomatenblokjes", origin: "HISTORY" }, { suggestion: "tomaat" }])}`)
+    );
+    const result = await desk.get("/api/suggestions?q=tom");
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.deepEqual(result.body, {
+      query: "tom",
+      suggestions: [
+        { id: "tomaat", suggestion: "tomaat" },
+        { id: "tomatenblokjes", suggestion: "tomatenblokjes" },
+      ],
+    });
+    assert.deepEqual(JSON.parse(JSON.parse(picnic.last("/pages/action/")!.body!).params), ["tom"]);
+    assert.equal(picnic.last("/suggest"), undefined, "the dropped /suggest route is not asked");
   });
 
   // Some accounts get the search page as a Fusion page with the results in it

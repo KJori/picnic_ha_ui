@@ -76,7 +76,8 @@ basket as a till receipt on the right.
   opens Picnic's offers page: the products on offer, and a card for each offer
   on several products that opens its products. Theme pages (seasonal pages,
   meal kits) show their sections in Picnic's order: products, recipes, and
-  links that open the page they point to.
+  links that open the page they point to; a page with tabs shows them, the
+  first one open.
 - **Products**: click one for its page: pictures, description, allergens,
   ingredients, nutrition, "more for less" offers and similar products. The
   star saves a product under **Saved**. Under each product: its size and the
@@ -107,7 +108,9 @@ basket as a till receipt on the right.
 - **Recipes**: Picnic's recipes by category, search, recipes you saved on your
   Picnic account (♥), and a price on every card. Open a recipe to choose
   portions, untick what you have, **Swap** an ingredient, and add the rest:
-  they go into the basket as that recipe, as in the app. **Meal plan**: tick
+  they go into the basket as that recipe, as in the app. An ingredient Picnic
+  can't deliver shows Picnic's reason, isn't ticked or priced, and can be
+  swapped. **Meal plan**: tick
   **Plan** on recipes you want, **Fill the plan** picks the rest so that packs
   are shared, and **Show shopping list** adds everything at once.
 - **Your order**: an order you placed shows above the search box: "Your order

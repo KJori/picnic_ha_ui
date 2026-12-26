@@ -38,6 +38,7 @@ var require_api_error = __commonJS({
         this.status = status;
         this.code = code;
         this.body = body;
+        this.blocked = status === 403 && /<html[\s>]/i.test(body);
       }
     };
     exports.PicnicApiError = PicnicApiError;
@@ -127,7 +128,7 @@ var require_http_client = __commonJS({
         this.authKey = options?.authKey || null;
         this.url = options?.url || `https://storefront-prod.${this.countryCode.toLowerCase()}.picnicinternational.com/api/${this.apiVersion}`;
         this.deviceId = options?.deviceId || "3C417201548B2E3B";
-        this.agent = options?.agent || "30100;1.253.1-15633;";
+        this.agent = options?.agent || "30100;1.254.0-15635;";
         this.timeout = options?.timeout ?? 3e4;
       }
       get baseHeaders() {
@@ -435,6 +436,7 @@ var require_lists = __commonJS({
     exports.parseMinutes = parseMinutes2;
     exports.readRecipeTile = readRecipeTile;
     exports.extractRecipeTiles = extractRecipeTiles;
+    exports.categoryLink = categoryLink;
     exports.extractRecipeOverview = extractRecipeOverview;
     exports.extractFusionRecipeCategory = extractFusionRecipeCategory;
     exports.extractFusionRecipeCategoryGroup = extractFusionRecipeCategoryGroup;
@@ -853,6 +855,7 @@ var require_search = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.toCents = void 0;
+    exports.extractSuggestions = extractSuggestions;
     exports.readRscPriceRanges = readRscPriceRanges;
     exports.extractSearchResults = extractSearchResults;
     exports.extractProductTile = extractProductTile;
@@ -865,9 +868,19 @@ var require_search = __commonJS({
     var lists_1 = require_lists();
     var tiles_1 = require_tiles();
     var comparison_price_1 = require_comparison_price();
+    function extractSuggestions(suggestions) {
+      const byText = /* @__PURE__ */ new Map();
+      for (const item of (0, raw_1.asRecords)(suggestions)) {
+        const suggestion = (0, raw_1.asString)(item.suggestion);
+        if (!suggestion || byText.has(suggestion))
+          continue;
+        byText.set(suggestion, { type: "SEARCH_SUGGESTION", id: suggestion, suggestion, origin: item.origin === "HISTORY" ? "HISTORY" : "DEFAULT" });
+      }
+      return [...byText.values()];
+    }
     var LABEL_POSITIONS = ["topLeft", "topRight", "middleLeft", "bottomLeft"];
-    var toCents2 = (value) => typeof value === "number" ? Math.round(value * 100) : null;
-    exports.toCents = toCents2;
+    var toCents = (value) => typeof value === "number" ? Math.round(value * 100) : null;
+    exports.toCents = toCents;
     function readRscPriceRanges(priceRanges) {
       return (0, raw_1.asArray)(priceRanges).flatMap((value) => {
         const range = (0, raw_1.recordOf)(value);
@@ -1303,7 +1316,7 @@ var require_cmf = __commonJS({
   "node_modules/picnic-api/lib/pages/cmf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
-    exports.isCmfPage = void 0;
+    exports.tabsOf = exports.isCmfPage = void 0;
     exports.collectCmfEffects = collectCmfEffects;
     var raw_1 = require_raw();
     var rsc_1 = require_rsc();
@@ -1311,22 +1324,33 @@ var require_cmf = __commonJS({
     var CMF_EFFECT_LIST = "cmf-effect-chunk-list";
     var isCmfPage = (content) => (0, rsc_1.findRscNode)(content.nodes, CMF_EFFECT_LIST) !== null;
     exports.isCmfPage = isCmfPage;
+    var tabsOf = (component) => component.effect_template_name === "LAYOUT_TAB_CONTAINER" ? (0, raw_1.asRecords)(component.tabs) : [];
+    exports.tabsOf = tabsOf;
     function collectCmfEffects(content) {
-      const effects = [];
+      const entries = [];
       const visit = (nodes) => {
         for (const node of nodes) {
-          if (node.component === STREAMING_DATA_COLLECTOR && Array.isArray(node.props.data)) {
-            for (const entry of node.props.data) {
-              if (!(0, raw_1.isRecord)(entry) || entry.type !== "RESOLVED" || !(0, raw_1.isRecord)(entry.component))
+          if (node.component === STREAMING_DATA_COLLECTOR) {
+            for (const entry of (0, raw_1.asRecords)(node.props.data)) {
+              const isTabItem = entry.type === "TAB_ITEM_RESOLVED";
+              if (entry.type !== "RESOLVED" && !isTabItem || !(0, raw_1.isRecord)(entry.component))
                 continue;
-              effects.push({ index: typeof entry.componentIndex === "number" ? entry.componentIndex : effects.length, component: entry.component });
+              const index = (0, raw_1.asNumber)(entry.componentIndex) ?? entries.length;
+              const tabIndex = isTabItem ? (0, raw_1.asNumber)(entry.tabIndex) ?? 0 : null;
+              entries.push({ position: [index, tabIndex ?? -1, (0, raw_1.asNumber)(entry.itemIndex) ?? 0], tabIndex, component: entry.component });
             }
           }
           visit(node.children);
         }
       };
       visit(content.nodes);
-      return effects.sort((a, b) => a.index - b.index).map(({ component }) => component);
+      entries.sort((a, b) => a.position[0] - b.position[0] || a.position[1] - b.position[1] || a.position[2] - b.position[2]);
+      let tabs = [];
+      return entries.map(({ tabIndex, component }) => {
+        if (tabIndex === null)
+          tabs = (0, exports.tabsOf)(component);
+        return { component, tabId: tabIndex === null ? null : (0, raw_1.asString)(tabs[tabIndex]?.id) };
+      });
     }
   }
 });
@@ -1373,33 +1397,40 @@ var require_cmf_page = __commonJS({
     function extractCmfPage(content) {
       if (!(0, cmf_1.isCmfPage)(content))
         return null;
-      return { pageId: content.pageId, tokens: content.tokens, sections: readCmfSections(content).map(({ section }) => section) };
+      return { pageId: content.pageId, tokens: content.tokens, tabs: readTabs(content), sections: readCmfSections(content).map(({ section }) => section) };
+    }
+    function readTabs(content) {
+      return (0, cmf_1.collectCmfEffects)(content).flatMap(({ component }) => (0, cmf_1.tabsOf)(component)).map((tab) => ({ id: (0, raw_1.asString)(tab.id) ?? "", title: (0, raw_1.asString)(tab.title) ?? "" }));
     }
     function readCmfSections(content) {
       const sections = [];
-      readEffects((0, cmf_1.collectCmfEffects)(content), sections, null);
+      const byTab = /* @__PURE__ */ new Map();
+      for (const { component, tabId } of (0, cmf_1.collectCmfEffects)(content))
+        byTab.set(tabId, [...byTab.get(tabId) ?? [], component]);
+      for (const [tabId, effects] of byTab)
+        readEffects(effects, sections, null, tabId);
       return sections.filter(({ section }) => section.blocks.length > 0);
     }
-    function readEffects(effects, sections, layout) {
+    function readEffects(effects, sections, layout, tabId) {
       let current = null;
       for (const effect of effects) {
         const kind = kindOf(effect);
         if (kind === "section-title") {
-          current = { id: (0, raw_1.asString)(effect.id) ?? "", title: readTitle(effect), blocks: [] };
+          current = { id: (0, raw_1.asString)(effect.id) ?? "", tabId, title: readTitle(effect), blocks: [] };
           sections.push({ layout, section: current });
         } else if (kind === "PAGE_LAYOUT") {
-          readEffects((0, raw_1.asRecords)(effect.items), sections, layout ?? { id: (0, raw_1.asString)(effect.id) ?? "" });
+          readEffects((0, raw_1.asRecords)(effect.items), sections, layout ?? { id: (0, raw_1.asString)(effect.id) ?? "" }, tabId);
           current = null;
         } else if (kind === "LOYALTY_POINTS_TRACKER") {
           const header = (0, raw_1.recordOf)(effect.header);
-          sections.push({ layout, section: { id: (0, raw_1.asString)(header.id) ?? "", title: readTitle(header), blocks: [readLoyaltyTracker(effect)] } });
+          sections.push({ layout, section: { id: (0, raw_1.asString)(header.id) ?? "", tabId, title: readTitle(header), blocks: [readLoyaltyTracker(effect)] } });
           current = null;
         } else {
           const block = readBlock(effect);
           if (!block)
             continue;
           if (!current) {
-            current = { id: "id" in block ? block.id : "", title: null, blocks: [] };
+            current = { id: "id" in block ? block.id : "", tabId, title: null, blocks: [] };
             sections.push({ layout, section: current });
           }
           current.blocks.push(block);
@@ -1427,11 +1458,13 @@ var require_cmf_page = __commonJS({
       const kind = kindOf(effect);
       switch (kind) {
         case "CAROUSEL":
+        case "SWIPEABLE_STACK_CONTAINER":
+        case "PAGINATED_CONTAINER":
         case "LIST": {
           const items = readItems(effect.items);
           if (items.length === 0)
             return null;
-          return { type: kind === "CAROUSEL" ? "carousel" : "list", id, density: (0, raw_1.asString)(effect.density), items };
+          return { type: kind === "LIST" ? "list" : "carousel", id, density: (0, raw_1.asString)(effect.density), items };
         }
         case "TEXT_BLOCK": {
           const markdown = (0, raw_1.asString)(effect.markdown) ?? "";
@@ -1440,11 +1473,20 @@ var require_cmf_page = __commonJS({
         }
         case "DIVIDER":
           return { type: "divider" };
+        case "TAB_CONTAINER":
+          return readTabsBlock(effect, id);
         case "PROMOBOX":
           return readPersonalPromotions(effect, id);
         default:
           return null;
       }
+    }
+    function readTabsBlock(effect, id) {
+      const tabs = (0, raw_1.asRecords)(effect.items).flatMap((tab) => {
+        const block = readBlock(tab);
+        return block ? [{ id: (0, raw_1.asString)(tab.id) ?? "", title: (0, raw_1.asString)(tab.tab_name) ?? "", block }] : [];
+      });
+      return tabs.length > 0 ? { type: "tabs", id, tabs } : null;
     }
     function readItems(value) {
       return (0, raw_1.asArray)(value).flatMap((item) => {
@@ -1590,20 +1632,21 @@ var require_service = __commonJS({
        * Pages known to be RSC: `home_page_root`, `category-tree-root`, `subcategory-page?category_id=<id>`,
        * `category-product-overview?category_id=<id>`, `promotion-category-page?category_id=<id>`,
        * `profile-root`, `promo-page-root`, `promo-group-deep-dive?promo_group_id=<id>`,
-       * `search-page-results?search_term=<term>`, `search-page-index`, `meals-category-page`,
-       * `meals-category-group-page`, `basket-recommendations-root`,
-       * `unavailability-replacements-page-root`, `product-details-page-root?id=<selling_unit_id>`
-       * and most theme pages.
+       * `search-page-results?search_term=<term>`, `search-page-index`, `meals-page-root`,
+       * `meals-category-page`, `meals-category-group-page`, `purchases-page-root`,
+       * `purchased-deep-dive-page`, `basket-recommendations-root`,
+       * `unavailability-replacements-page-root`, `product-details-page-root?id=<selling_unit_id>`,
+       * `selling-group-details-page?selling_group_id=<id>`, `selling-group-component-edit-page`,
+       * `saved-deep-dive-page` and most theme pages.
        *
-       * Of these, `home_page_root`, `promo-page-root`, the theme pages and pages such as
-       * `nl-stats-2026` are CMF pages: their content is data that one client component renders, not a
+       * Of these, `home_page_root`, `promo-page-root`, `meals-page-root`, `purchases-page-root`, the theme pages
+       * and pages such as `nl-stats-2026` are CMF pages: their content is data that one client component renders, not a
        * tree of components. `getHomePage` and `catalog.getProductPage` read them into a {@link CmfPage}.
        *
-       * Pages known to be Fusion: `purchases-page-root`, `meals-page-root`, `cookbook-page-content`,
-       * `slot-selector-root`, `parcels-overview-page-root`, `aisle-deep-dive?aisle_id=<id>`,
-       * `selling-group-details-page?selling_group_id=<id>` and
+       * Pages known to be Fusion: `cookbook-page-content`,
+       * `slot-selector-root`, `parcels-overview-page-root`, `aisle-deep-dive?aisle_id=<id>` and
        * `parcel-tracking-page-root?parcel_id=<id>`.
-       * @param {string} pageId The page id, optionally with query params, e.g. `purchases-page-root`.
+       * @param {string} pageId The page id, optionally with query params, e.g. `cookbook-page-content`.
        */
       getPage(pageId) {
         return this.pages.getPage(pageId);
@@ -1673,10 +1716,10 @@ var require_page_client = __commonJS({
     exports.PageClient = void 0;
     var page_format_error_1 = require_page_format_error();
     var rsc_1 = require_rsc();
+    var serverActionIds = /* @__PURE__ */ new Map();
     var PageClient = class {
       constructor(http) {
         this.http = http;
-        this.serverActionIds = /* @__PURE__ */ new Map();
       }
       /**
        * Fetches a page in whichever format Picnic serves it. An RSC page comes with the page's
@@ -1768,7 +1811,7 @@ var require_page_client = __commonJS({
        * Finds the id of a server action, e.g. `fetchSearchResults`, the way the app does: in the
        * client chunks of the component that calls it. The chunks are downloaded in parallel; the first
        * one (in module order) that contains the action wins. Chunks are immutable (their ids contain a
-       * hash), so the result per chunk is cached for the lifetime of the client.
+       * hash), so the result per chunk is cached for the lifetime of the process.
        * @param {RscPage} page The page that renders the component.
        * @param {string} modulePath The end of the component's path, e.g. `search-page-content/results/index.tsx`.
        * @param {string} actionName The action's function name, e.g. `fetchSearchResults`.
@@ -1779,10 +1822,10 @@ var require_page_client = __commonJS({
         const chunks = (0, rsc_1.findRscModuleChunks)(page, modulePath).filter((chunk) => !chunk.startsWith("client-components.") && !chunk.startsWith("shared-node_modules_"));
         const actionIds = await Promise.all(chunks.map(async (chunk) => {
           const cacheKey = `${chunk}#${actionName}`;
-          if (!this.serverActionIds.has(cacheKey)) {
-            this.serverActionIds.set(cacheKey, pattern.exec(await this.getClientChunk(chunk))?.[0] ?? null);
+          if (!serverActionIds.has(cacheKey)) {
+            serverActionIds.set(cacheKey, pattern.exec(await this.getClientChunk(chunk))?.[0] ?? null);
           }
-          return this.serverActionIds.get(cacheKey) ?? null;
+          return serverActionIds.get(cacheKey) ?? null;
         }));
         return actionIds.find((actionId) => actionId !== null) ?? null;
       }
@@ -2101,12 +2144,16 @@ var require_favorites = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.extractFavorites = extractFavorites;
+    exports.extractRscFavorites = extractRscFavorites;
     exports.extractFavoritesInAisle = extractFavoritesInAisle;
     var pml_1 = require_pml();
+    var cmf_page_1 = require_cmf_page();
     var tiles_1 = require_tiles();
     var AISLE_TAB_ID_PREFIX = "aisles-segment-control-";
     var AISLE_ID_PREFIX = "aisle-";
     var MORE_BUTTON_ID_PREFIX = "core-vertical-tiles-more-button-pml";
+    var RSC_AISLE_LAYOUT = /^(.+?)-aisle(?:-.+)?$/;
+    var RSC_FAVORITES_BLOCK_ID = "for-you-carousel";
     function extractFavorites(page) {
       const aisles = [];
       (0, pml_1.walkNodes)(page, (node) => {
@@ -2122,6 +2169,24 @@ var require_favorites = __commonJS({
           products: block ? (0, tiles_1.collectFusionProductTiles)(block, (n) => n.type === "SUSPENSE") : [],
           complete: block !== null && (0, pml_1.findNodeByIdPrefix)(block, MORE_BUTTON_ID_PREFIX) === null
         });
+      });
+      return { aisles };
+    }
+    function extractRscFavorites(content) {
+      const aisles = (0, cmf_page_1.readCmfSections)(content).flatMap(({ layout, section }) => {
+        const id = layout?.id.match(RSC_AISLE_LAYOUT)?.[1].toUpperCase();
+        if (!id)
+          return [];
+        const blocks = section.blocks.flatMap((block) => block.type === "tabs" ? block.tabs.map((tab) => tab.block) : [block]);
+        const items = blocks.flatMap((block) => "items" in block && block.id === RSC_FAVORITES_BLOCK_ID ? block.items : []);
+        return [
+          {
+            id,
+            title: section.title?.text ?? id,
+            products: items.flatMap((item) => item.type === "product" ? [item.product] : []),
+            complete: items.length > 0 && !items.some((item) => item.type === "more")
+          }
+        ];
       });
       return { aisles };
     }
@@ -2264,7 +2329,7 @@ var require_product = __commonJS({
         allergenGroups,
         infoSections: extractInfoSections(page),
         nutritionRows: extractNutritionRows(page),
-        promotion: extractPromotion2(labels, page),
+        promotion: extractPromotion(labels, page),
         similarProducts: extractSimilarProducts(page)
       };
     }
@@ -2406,7 +2471,7 @@ var require_product = __commonJS({
       const item = (0, pml_1.accordionItems)((0, pml_1.findNodeById)(page, ACCORDION_ID)).find((i) => NUTRITION_TITLE.test((0, pml_1.collectMarkdowns)(i.header).map(pml_1.cleanMarkdown)[0] ?? ""));
       return item ? (0, nutrition_1.readNutritionRows)((0, pml_1.collectNutritionRows)(item.body)) : [];
     }
-    function extractPromotion2(labels, page) {
+    function extractPromotion(labels, page) {
       const labelTexts = new Set(labels.map((label) => label.text));
       const tile = (0, pml_1.findNode)(page, (n) => typeof n.promotion_id === "string" && typeof n.promotion_label === "string" && labelTexts.has(n.promotion_label));
       return tile ? { id: tile.promotion_id, label: tile.promotion_label } : null;
@@ -2743,6 +2808,7 @@ var require_service4 = __commonJS({
     var comparison_price_1 = require_comparison_price();
     var SEARCH_PARAMS_MODULE = "search-page-params/search-page-params-provider.tsx";
     var SEARCH_RESULTS_MODULE = "search-page-content/results/index.tsx";
+    var SEARCH_CONTENT_MODULE = "search-page-content/index.tsx";
     var CatalogService = class {
       constructor(http, pages) {
         this.http = http;
@@ -2811,10 +2877,12 @@ var require_service4 = __commonJS({
       /**
        * Returns the products the customer buys, per aisle, as the app's "Favorieten" tab shows them
        * (`purchases-page-root`). Long aisles and the last aisles are incomplete (`complete: false`);
-       * {@link getFavoritesInAisle} returns an aisle's full list.
+       * {@link getFavoritesInAisle} returns an aisle's full list. Picnic serves the page as RSC; the Fusion
+       * reader stays for accounts that still get a Fusion page.
        */
       async getFavorites() {
-        return (0, favorites_1.extractFavorites)(await this.pages.getFusionPage("purchases-page-root"));
+        const page = await this.pages.getPage("purchases-page-root");
+        return page.format === "rsc" ? (0, favorites_1.extractRscFavorites)(page.content) : (0, favorites_1.extractFavorites)(page.page);
       }
       /**
        * Returns all products the customer buys in one aisle (`aisle-deep-dive`).
@@ -2870,11 +2938,24 @@ var require_service4 = __commonJS({
         return (0, search_1.extractSearchResults)(root[3] ?? {});
       }
       /**
-       * Returns suggestions for Picnic products matching the query.
+       * Returns suggestions for a search term the way the app does while the user types: with the
+       * `fetchSuggestions` server action of the search page (`search-page-index`). Terms the user
+       * searched for before are among them. An empty query has no suggestions.
+       *
+       * Accounts that get the search page as Fusion have no such action; for those this uses `/suggest`,
+       * the route the app called before 1.254.0.
        * @param {string} query The keywords for suggestions.
        */
-      getSuggestions(query) {
-        return this.http.sendRequest("GET", `/suggest?search_term=${encodeURIComponent(query)}`);
+      async getSuggestions(query) {
+        const loaded = await this.pages.load("search-page-index");
+        if (loaded.format === "fusion")
+          return (0, search_1.extractSuggestions)(await this.http.sendRequest("GET", `/suggest?search_term=${encodeURIComponent(query)}`));
+        const page = loaded.payload;
+        const actionId = await this.pages.findServerActionId(page, SEARCH_CONTENT_MODULE, "fetchSuggestions");
+        if (!actionId)
+          throw new Error("The search page has no fetchSuggestions action");
+        const suggestions = await this.pages.runServerAction(actionId, [query], page.version);
+        return (0, search_1.extractSuggestions)((0, rsc_1.decodeRscValue)(suggestions, suggestions.rows["0"]));
       }
       /**
        * Returns a product as the app's product page shows it (`product-details-page-root`): name,
@@ -3887,6 +3968,8 @@ var require_service11 = __commonJS({
       /**
        * Returns the content shown on the search empty-state screen (no results).
        * Returned in PML (Picnic Markup Language) format.
+       * @deprecated The app doesn't use this route since 1.254.0, so Picnic can remove it. The search
+       * page shows its own empty state; there is no replacement.
        */
       getSearchEmptyState() {
         return this.http.sendRequest("GET", `/content/search_empty_state`, null, { includePicnicHeaders: true });
@@ -3904,6 +3987,7 @@ var require_recipe = __commonJS({
     exports.extractUserDefinedRecipeDetails = void 0;
     exports.extractRecipes = extractRecipes;
     exports.extractUserDefinedRecipes = extractUserDefinedRecipes;
+    exports.combineAllergens = combineAllergens;
     exports.extractRecipeDetails = extractRecipeDetails;
     exports.extractIngredientQuantities = extractIngredientQuantities;
     exports.extractSuggestedImages = extractSuggestedImages;
@@ -4173,6 +4257,405 @@ var require_recipe = __commonJS({
   }
 });
 
+// node_modules/picnic-api/lib/domains/recipe/overview.js
+var require_overview = __commonJS({
+  "node_modules/picnic-api/lib/domains/recipe/overview.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.extractRscRecipeOverview = extractRscRecipeOverview;
+    var cmf_page_1 = require_cmf_page();
+    var lists_1 = require_lists();
+    function shownItems(block) {
+      if (block.type === "tabs")
+        return { pill: block.tabs[0].title, items: shownItems(block.tabs[0].block).items };
+      return { pill: null, items: "items" in block ? block.items : [] };
+    }
+    function extractRscRecipeOverview(content) {
+      const overview = { sections: [], categorySections: [] };
+      for (const { section } of (0, cmf_page_1.readCmfSections)(content)) {
+        const title = section.title?.text ?? "";
+        for (const block of section.blocks) {
+          const { pill, items } = shownItems(block);
+          const recipes = items.flatMap((item) => item.type === "recipe" ? [item.recipe] : []);
+          if (recipes.length > 0)
+            overview.sections.push({ title, pill, recipes });
+          const categories = items.flatMap((item) => {
+            const link = item.type === "link" && item.link.deeplink ? (0, lists_1.categoryLink)(item.link.deeplink, item.link.title, item.link.imageId) : null;
+            return link ? [link] : [];
+          });
+          if (categories.length > 0)
+            overview.categorySections.push({ title, categories });
+        }
+      }
+      return overview;
+    }
+  }
+});
+
+// node_modules/picnic-api/lib/domains/recipe/rsc-recipe.js
+var require_rsc_recipe = __commonJS({
+  "node_modules/picnic-api/lib/domains/recipe/rsc-recipe.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.readRowName = void 0;
+    exports.readRowProduct = readRowProduct;
+    exports.extractRscRecipeDetails = extractRscRecipeDetails;
+    var rsc_1 = require_rsc();
+    var pml_1 = require_pml();
+    var raw_1 = require_raw();
+    var nutrition_1 = require_nutrition();
+    var search_1 = require_search();
+    var lists_1 = require_lists();
+    var recipe_1 = require_recipe();
+    var COPY = {
+      NL: {
+        total: "Totaal",
+        activeTime: "bereidingstijd",
+        hours: "u",
+        needed: "nodig",
+        toTaste: "naar smaak",
+        stepsWarning: (portions) => `Let op: dit is de originele bereidingswijze voor ${portions} ${portions === 1 ? "portie" : "porties"}`,
+        nutrients: {
+          ENERGY: "Energie",
+          ENERGY_CALORIES: "kcal",
+          FAT: "Vet",
+          // The app says "waarvan suikers" here, which is a mistake in its texts.
+          FAT_SATURATED: "waarvan verzadigd",
+          CARBS: "Koolhydraten",
+          CARBS_SUGAR: "waarvan suikers",
+          PROTEIN: "Eiwit",
+          SALT: "Zout",
+          FIBER: "Vezels"
+        }
+      },
+      DE: {
+        total: "Gesamt",
+        activeTime: "Zubereitung",
+        hours: "h",
+        needed: "benötigt",
+        toTaste: "nach Belieben",
+        stepsWarning: (portions) => `Achtung: Das ist die ursprüngliche Kochanleitung für ${portions} ${portions === 1 ? "Portion" : "Portionen"}.`,
+        nutrients: {
+          ENERGY: "Brennwert",
+          ENERGY_CALORIES: "kcal",
+          FAT: "Fett",
+          FAT_SATURATED: "davon gesättigt",
+          CARBS: "Kohlenhydrate",
+          CARBS_SUGAR: "davon Zucker",
+          PROTEIN: "Eiweiß",
+          SALT: "Salz",
+          FIBER: "Ballaststoffe"
+        }
+      },
+      FR: {
+        total: "Au total",
+        activeTime: "de préparation",
+        hours: "h",
+        needed: "nécessaires",
+        toTaste: "selon votre goût",
+        stepsWarning: (portions) => `À noter: ces instructions sont pour ${portions} ${portions === 1 ? "portion" : "portions"}.`,
+        nutrients: {
+          ENERGY: "Énergie",
+          ENERGY_CALORIES: "kcal",
+          FAT: "Graisses",
+          FAT_SATURATED: "saturées",
+          CARBS: "Glucides",
+          CARBS_SUGAR: "dont sucre",
+          PROTEIN: "Protéines",
+          SALT: "Sel",
+          FIBER: "Fibres"
+        }
+      }
+    };
+    var SECTION_TYPES = { stockable: "CORE_STOCKABLE", cupboard: "CUPBOARD", variation: "VARIATION" };
+    var SUB_NUTRIENTS = ["ENERGY_CALORIES", "FAT_SATURATED", "CARBS_SUGAR"];
+    var markdownText = (value) => (0, pml_1.cleanMarkdown)((0, raw_1.asString)(value) ?? "") || null;
+    var readRowName = (row) => {
+      const title = (0, raw_1.recordOf)(row.title);
+      return `${(0, raw_1.asString)(title.prefix) ?? ""}${(0, raw_1.asString)(title.title) ?? ""}` || null;
+    };
+    exports.readRowName = readRowName;
+    function readRowProduct(row, isAvailable) {
+      const price = (0, raw_1.recordOf)(row.price);
+      const images = (0, raw_1.recordOf)(row.images);
+      const displayPrice = (0, search_1.toCents)(price.value);
+      const referencePrice = (0, search_1.toCents)(price.referenceValue);
+      const subtitle = (0, raw_1.asString)((0, raw_1.recordOf)(row.subtitle).text);
+      return {
+        name: (0, exports.readRowName)(row),
+        // The line below the name is the brand, or the reason why the product can't be ordered.
+        brand: isAvailable ? subtitle : null,
+        unavailableReason: isAvailable ? null : subtitle,
+        imageId: (0, raw_1.asString)((0, raw_1.recordOf)(images.primaryImage).imageId) ?? (0, raw_1.asString)((0, raw_1.recordOf)(images.sellingUnitImage).imageId),
+        price: displayPrice,
+        originalPrice: displayPrice !== null && referencePrice !== null && referencePrice > displayPrice ? referencePrice : null,
+        promotionLabel: (0, raw_1.asString)((0, raw_1.recordOf)(price.label).text)
+      };
+    }
+    function findInActions(interaction, read) {
+      for (const slot2 of Object.values((0, raw_1.recordOf)((0, raw_1.recordOf)(interaction).slots))) {
+        for (const action of (0, raw_1.asRecords)((0, raw_1.recordOf)(slot2).actions)) {
+          const found = read((0, raw_1.recordOf)(action.payload));
+          if (found !== null)
+            return found;
+        }
+      }
+      return null;
+    }
+    function readIngredientItems(items) {
+      let sectionType = "CORE";
+      return items.flatMap((item) => {
+        if (item.type === "section-title")
+          sectionType = SECTION_TYPES[String(item.section)] ?? "CORE";
+        return item.type === "ingredient" ? [{ item, sectionType }] : [];
+      });
+    }
+    function readCartComponents(footer2) {
+      const components = findInActions(footer2.interaction, (payload) => {
+        const list = (0, raw_1.asRecords)(payload.components);
+        return list.length > 0 ? list : null;
+      });
+      return new Map((components ?? []).map((component) => [String(component.component_id), component]));
+    }
+    function readAllergens(items) {
+      const content = (0, raw_1.recordOf)(items.find((item) => item.kind === "allergens")?.content);
+      return new Map((0, raw_1.asRecords)(content.components).map((component) => [
+        String(component.componentId),
+        {
+          contains: (0, raw_1.asRecords)(component.contains).flatMap((allergen) => (0, raw_1.asString)(allergen.name) ?? []),
+          mayContain: (0, raw_1.asArray)(component.mayContain).flatMap((name) => (0, raw_1.asString)(name) ?? [])
+        }
+      ]));
+    }
+    function readNutrition(items, copy) {
+      const content = (0, raw_1.recordOf)(items.find((item) => item.kind === "nutrition")?.content);
+      return (0, nutrition_1.readNutritionRows)((0, raw_1.asRecords)(content.rows).map((row) => {
+        const nutrient = String(row.nutrient);
+        return { label: copy.nutrients[nutrient] ?? nutrient, value: (0, raw_1.asString)(row.value), isCategory: !SUB_NUTRIENTS.includes(nutrient), backgroundColor: null };
+      }));
+    }
+    function readDuration(value, copy) {
+      const duration = (0, raw_1.asRecord)(value);
+      if (!duration)
+        return null;
+      const text3 = (0, raw_1.asString)(duration.value);
+      if (text3)
+        return { text: text3, minutes: (0, lists_1.parseMinutes)(text3) };
+      const hours = (0, raw_1.asNumber)(duration.hours) ?? 0;
+      const minutes = (0, raw_1.asNumber)(duration.minutes) ?? 0;
+      const parts = [hours ? `${hours} ${copy.hours}` : "", minutes ? `${minutes} min` : ""].filter(Boolean);
+      return parts.length > 0 ? { text: parts.join(" "), minutes: hours * 60 + minutes } : null;
+    }
+    function readNeededText(item, copy) {
+      const amount = (0, raw_1.asString)(item.componentAmount);
+      if (!amount)
+        return null;
+      return item.displayUnitOfMeasurement === copy.toTaste ? amount : `(${amount} ${copy.needed})`;
+    }
+    function extractRscRecipeDetails(recipeId, content, countryCode) {
+      const viewModel = (0, raw_1.asRecord)((0, rsc_1.findRscNode)(content.nodes, "index")?.props.viewModel);
+      if (!viewModel)
+        throw new Error(`Picnic has no details for recipe ${recipeId}: it doesn't exist or isn't offered for this number of portions`);
+      const copy = COPY[countryCode] ?? COPY.NL;
+      const header = (0, raw_1.recordOf)(viewModel.header);
+      const title = (0, raw_1.recordOf)(viewModel.title);
+      const sections = (0, raw_1.recordOf)(viewModel.content);
+      const instructions = (0, raw_1.recordOf)(sections.instructions);
+      const items = (0, raw_1.asRecords)((0, raw_1.recordOf)(sections.ingredients).items);
+      const cartComponents = readCartComponents((0, raw_1.recordOf)(viewModel.footer));
+      const allergens = readAllergens(items);
+      const checkedIds = new Set((0, raw_1.asArray)((0, raw_1.recordOf)(viewModel.selection).initialIncludedComponentIds));
+      const ingredients = readIngredientItems(items).flatMap(({ item, sectionType }) => {
+        const ingredientId = String(item.componentId);
+        const row = (0, raw_1.recordOf)(item.row);
+        const isAvailable = item.available !== false;
+        const component = cartComponents.get(ingredientId);
+        const { name, imageId, ...product } = readRowProduct(row, isAvailable);
+        const rowUnitId = (0, raw_1.asString)((0, raw_1.recordOf)((0, raw_1.recordOf)(row.interaction).context).sellableId) ?? "";
+        const type = (0, raw_1.asString)(component?.component_type) ?? findInActions(row.interaction, (payload) => (0, raw_1.asString)((0, raw_1.recordOf)((0, raw_1.recordOf)(payload.context).SELLING_GROUP).selling_group_component_type));
+        const selected = Object.entries((0, raw_1.recordOf)(component?.selected_sellables));
+        const units = selected.length > 0 ? selected : [[rowUnitId, (0, raw_1.asNumber)((0, raw_1.recordOf)(row.stepper).count) ?? 1]];
+        return units.map(([sellingUnitId, quantity]) => {
+          const isShown = sellingUnitId === rowUnitId;
+          return {
+            ingredientId,
+            name,
+            sellingUnitId,
+            quantity: Number(quantity),
+            status: isAvailable ? "ACTIVE" : "UNAVAILABLE",
+            swapType: (0, raw_1.asString)(component?.component_swap_type),
+            checked: checkedIds.has(ingredientId),
+            type: type ?? sectionType,
+            isAvailable,
+            ...product,
+            price: isShown ? product.price : null,
+            originalPrice: isShown ? product.originalPrice : null,
+            imageId: isShown ? imageId : null,
+            unitQuantity: isShown ? (0, raw_1.asString)(item.packageAmount) : null,
+            neededText: readNeededText(item, copy),
+            priceRanges: null,
+            allergens: allergens.get(ingredientId) ?? { contains: [], mayContain: [] }
+          };
+        });
+      });
+      const timeAndPrice = (0, raw_1.recordOf)(sections.timeAndPrice);
+      const total = readDuration(timeAndPrice.duration, copy);
+      const active = readDuration(timeAndPrice.activeDuration, copy);
+      const times = [
+        { label: copy.total, time: total },
+        { label: copy.activeTime, time: active }
+      ].flatMap(({ label, time }) => time ? [{ label, value: time.text }] : []);
+      const steps = (0, raw_1.asRecords)(instructions.steps).flatMap((step) => (0, pml_1.stripColorTags)((0, raw_1.asString)(step.body) ?? "") || []);
+      const originalPortions = steps.length > 0 ? (0, raw_1.asNumber)(instructions.warningPortions) : null;
+      const portions = (0, raw_1.asNumber)(header.portions) ?? 0;
+      return {
+        id: recipeId,
+        name: (0, raw_1.asString)(header.name) ?? (0, raw_1.asString)(title.name) ?? "",
+        portions,
+        defaultPortions: (0, raw_1.asNumber)(header.defaultPortions) ?? portions,
+        displayedPortions: portions,
+        creatorType: (0, raw_1.asString)(header.creatorType) ?? "UNKNOWN",
+        isRecipeOwner: title.isRecipeOwner === true,
+        isSaved: header.initialFavorite === true,
+        imageType: null,
+        imageId: title.imageHidden === true ? null : (0, raw_1.asString)((0, raw_1.recordOf)(viewModel.image).imageId),
+        ingredients,
+        note: (0, raw_1.asString)((0, raw_1.recordOf)(instructions.note).text),
+        tag: markdownText(title.qualityCue),
+        description: markdownText(title.description),
+        times,
+        cookingTimeMinutes: total?.minutes ?? active?.minutes ?? null,
+        steps,
+        stepsPortions: steps.length > 0 ? originalPortions ?? (0, raw_1.asNumber)(instructions.stepsPortions) : null,
+        stepsWarning: originalPortions === null ? null : copy.stepsWarning(originalPortions),
+        nutritionRows: readNutrition(items, copy),
+        allergens: (0, recipe_1.combineAllergens)([...allergens].filter(([id]) => checkedIds.has(id)).map(([, value]) => value))
+      };
+    }
+  }
+});
+
+// node_modules/picnic-api/lib/domains/recipe/ingredient-editor.js
+var require_ingredient_editor = __commonJS({
+  "node_modules/picnic-api/lib/domains/recipe/ingredient-editor.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.extractRscIngredientEditor = extractRscIngredientEditor;
+    exports.extractFusionIngredientEditor = extractFusionIngredientEditor;
+    var rsc_1 = require_rsc();
+    var pml_1 = require_pml();
+    var raw_1 = require_raw();
+    var search_1 = require_search();
+    var rsc_recipe_1 = require_rsc_recipe();
+    var COPY = {
+      NL: { popular: "Klanten kiezen ook", alternatives: "Alternatieven", originalRecipe: "volgens origineel recept" },
+      DE: { popular: "Andere wählten auch", alternatives: "Alternativen", originalRecipe: "nach dem Originalrezept" },
+      FR: { popular: "Les plus populaires", alternatives: "Alternative", originalRecipe: "selon la recette initiale" }
+    };
+    var readQuantities = (value) => Object.fromEntries(Object.entries((0, raw_1.recordOf)(value)).filter((entry) => typeof entry[1] === "number"));
+    function extractRscIngredientEditor(ingredientId, content, countryCode) {
+      const viewModel = (0, raw_1.asRecord)((0, rsc_1.findRscNode)(content.nodes, "editor")?.props.viewModel);
+      if (!viewModel)
+        throw new Error(`Picnic has no editor for ingredient ${ingredientId}: it isn't in the recipe or can't be edited`);
+      const copy = COPY[countryCode] ?? COPY.NL;
+      const isUserRecipe = (0, raw_1.recordOf)(viewModel.editParams).isUdr === true;
+      const groups = (0, raw_1.asRecords)(viewModel.sections).flatMap((section, index) => {
+        const options = (0, raw_1.asRecords)(section.rows).map((row) => {
+          const isAvailable = row.available !== false;
+          const { name, ...product } = (0, rsc_recipe_1.readRowProduct)(row, isAvailable);
+          const [unitQuantity, ...tags] = (0, raw_1.asRecords)(row.suffixes).flatMap((suffix) => (0, raw_1.asString)(suffix.text) ?? []);
+          const priceRanges = (0, search_1.readRscPriceRanges)((0, raw_1.recordOf)(row.price).priceRanges);
+          return { sellingUnitId: String(row.id), name: name ?? "", ...product, priceRanges: priceRanges.length > 1 ? priceRanges : null, unitQuantity: unitQuantity ?? null, tags, isAvailable };
+        });
+        if (options.length === 0)
+          return [];
+        return [
+          {
+            type: index === 0 ? "OWN" : "SUGGESTED",
+            title: (0, raw_1.asString)(section.title) ?? (isUserRecipe ? copy.alternatives : copy.popular),
+            options
+          }
+        ];
+      });
+      const amount = (0, raw_1.asString)(viewModel.requiredAmount);
+      return { ingredientId, neededText: amount ? `${amount} ${copy.originalRecipe}` : null, groups, selected: readQuantities(viewModel.originalQuantities) };
+    }
+    var GROUP_ID = /^editable-selling-unit-list-(?!subheader-)(.*)$/;
+    var TILE_ID = /^core_selling_unit_(s\d+)_stepper_state$/;
+    var PRICE = /^\d+[.,]\d{2}$/;
+    var PACKAGE_SIZE = /^\d+(?:[.,]\d+)?\s*(?:x\s*\d+(?:[.,]\d+)?\s*)?(?:g|gram|kg|kilo|ml|milliliter|cl|l|liter|litre|st|stk|stuks?|st[üu]ck|pi[eè]ces?|pcs?|pack|pak)\.?$/i;
+    var BACKGROUND_IMAGE = "picnic-page/";
+    var WORD = new RegExp("\\p{L}{2}", "u");
+    var centsOf = (text3) => Math.round(parseFloat(text3.replace(",", ".")) * 100);
+    var textLines = (node) => (0, pml_1.collectMarkdowns)(node).map((markdown) => (0, pml_1.cleanMarkdown)(markdown)).filter(Boolean);
+    function nodesWithId(root, pattern) {
+      const found = /* @__PURE__ */ new Map();
+      (0, pml_1.walkNodes)(root, (node) => {
+        const match = typeof node.id === "string" ? pattern.exec(node.id) : null;
+        if (match && !found.has(match[0]))
+          found.set(match[0], { node, match: match[1] });
+      });
+      return [...found.values()];
+    }
+    function findPromotion(tile) {
+      let promotion;
+      (0, pml_1.walkNodes)(tile, (node) => {
+        promotion ?? (promotion = (0, pml_1.analyticsContexts)(node).find((context) => context.schema?.includes("/promotion/"))?.data);
+      });
+      return promotion;
+    }
+    function readTile2(tile, sellingUnitId) {
+      const lines = textLines(tile);
+      const promotion = findPromotion(tile);
+      const promotionLabel = (0, raw_1.asString)(promotion?.promotion_label);
+      const chevron = lines.indexOf(">");
+      const brand = chevron >= 0 ? lines[chevron + 1] ?? null : null;
+      const prices = lines.filter((line) => PRICE.test(line)).map(centsOf);
+      const price = (0, raw_1.asNumber)(promotion?.price) ?? prices[0] ?? null;
+      const reference = (0, raw_1.asNumber)(promotion?.strikethrough_price) ?? prices[1] ?? null;
+      const lastPrice = lines.reduce((last, line, index) => PRICE.test(line) ? index : last, -1);
+      const sizeByWord = lines.findIndex((line) => PACKAGE_SIZE.test(line));
+      const size = sizeByWord >= 0 ? sizeByWord : lastPrice >= 0 && lastPrice + 1 < lines.length ? lastPrice + 1 : -1;
+      const name = lines.find((line) => line !== brand && line !== promotionLabel && !PRICE.test(line) && !PACKAGE_SIZE.test(line) && WORD.test(line)) ?? "";
+      const labels = size >= 0 ? lines.slice(size + 1).filter((line) => WORD.test(line) && line !== name) : [];
+      const image = (0, pml_1.findNode)(tile, (node) => {
+        const id = (0, raw_1.asString)((0, raw_1.recordOf)(node.source ?? node.fallbackSource).id);
+        return node.type === "IMAGE" && id !== null && !id.startsWith(BACKGROUND_IMAGE);
+      });
+      const isAvailable = price !== null;
+      return {
+        sellingUnitId,
+        name,
+        brand,
+        imageId: (0, raw_1.asString)((0, raw_1.recordOf)(image?.source ?? image?.fallbackSource).id),
+        price,
+        originalPrice: price !== null && reference !== null && reference > price ? reference : null,
+        priceRanges: null,
+        promotionLabel,
+        unitQuantity: lines[size] ?? null,
+        tags: isAvailable ? labels : [],
+        isAvailable,
+        unavailableReason: isAvailable ? null : labels[0] ?? null
+      };
+    }
+    function extractFusionIngredientEditor(ingredientId, page) {
+      const groups = nodesWithId(page, GROUP_ID).map(({ node, match: title }, index) => ({
+        type: index === 0 ? "OWN" : "SUGGESTED",
+        title,
+        options: nodesWithId(node, TILE_ID).map((tile) => readTile2(tile.node, tile.match))
+      })).filter((group) => group.options.length > 0);
+      const state = (0, raw_1.recordOf)((0, pml_1.findNodeById)(page, "SellingGroupComponentEditingRootState")?.state);
+      return {
+        ingredientId,
+        // The first line of the header is the page's title.
+        neededText: textLines((0, pml_1.findNodeById)(page, "ingredient-editing-header"))[1] ?? null,
+        groups,
+        selected: readQuantities(state.originallySelectedSellingUnits)
+      };
+    }
+  }
+});
+
 // node_modules/picnic-api/lib/domains/recipe/service.js
 var require_service12 = __commonJS({
   "node_modules/picnic-api/lib/domains/recipe/service.js"(exports) {
@@ -4183,15 +4666,14 @@ var require_service12 = __commonJS({
     var recipe_1 = require_recipe();
     var pml_1 = require_pml();
     var lists_1 = require_lists();
+    var overview_1 = require_overview();
+    var rsc_recipe_1 = require_rsc_recipe();
+    var ingredient_editor_1 = require_ingredient_editor();
     var RecipeService = class {
       constructor(http, pages, catalog) {
         this.http = http;
         this.pages = pages;
         this.catalog = catalog;
-      }
-      /** Fetches the cookbook home (`meals-page-root`, Fusion). */
-      getRecipesPage() {
-        return this.pages.getFusionPage("meals-page-root");
       }
       /**
        * Fetches the cookbook page (`cookbook-page-content`, Fusion), which lists the user's recipes
@@ -4202,7 +4684,7 @@ var require_service12 = __commonJS({
         return this.pages.getFusionPage("cookbook-page-content");
       }
       /**
-       * Fetches the detail page of a recipe (Fusion). Recipes are "selling groups", so the page is
+       * Fetches the detail page of a recipe, which Picnic serves as RSC or as Fusion. Recipes are "selling groups", so the page is
        * `selling-group-details-page` with the recipe id as `selling_group_id`.
        * @param {string} recipeId The recipe id (24 hex characters for catalog recipes, 32 for the user's own).
        * @param {number} [portions] Render this many portions; omit to use the app's selection.
@@ -4212,7 +4694,11 @@ var require_service12 = __commonJS({
           throw new RangeError("Recipe portions must be a positive integer");
         }
         const query = portions === void 0 ? "" : `&portions=${portions}`;
-        return this.pages.getFusionPage(`selling-group-details-page?selling_group_id=${encodeURIComponent(recipeId)}${query}`);
+        return this.pages.getPage(`selling-group-details-page?selling_group_id=${encodeURIComponent(recipeId)}${query}`);
+      }
+      async readRecipe(recipeId, portions) {
+        const page = await this.getRecipeDetailsPage(recipeId, portions);
+        return page.format === "rsc" ? (0, rsc_recipe_1.extractRscRecipeDetails)(recipeId, page.content, this.http.countryCode) : (0, recipe_1.extractRecipeDetails)(recipeId, page.page);
       }
       /**
        * Lists the user's saved recipes, as the app's saved recipes page (`saved-deep-dive-page`)
@@ -4225,10 +4711,12 @@ var require_service12 = __commonJS({
       /**
        * Returns the cookbook home as the app shows it: the rows of recipes (each with its selected
        * filter pill) and the category tree, whose links open {@link getRecipeCategory} and
-       * {@link getRecipeCategoryGroup}.
+       * {@link getRecipeCategoryGroup}. Picnic serves the page (`meals-page-root`) as RSC; the Fusion
+       * reader stays for accounts that still get a Fusion page.
        */
       async getRecipeOverview() {
-        return (0, lists_1.extractRecipeOverview)(await this.getRecipesPage());
+        const page = await this.pages.getPage("meals-page-root");
+        return page.format === "rsc" ? (0, overview_1.extractRscRecipeOverview)(page.content) : (0, lists_1.extractRecipeOverview)(page.page);
       }
       /**
        * Returns the recipes of a category, from `meals-category-page`. Picnic serves the page as RSC
@@ -4269,17 +4757,18 @@ var require_service12 = __commonJS({
        * remain null. These extra requests can fail the call. Quantities are selling-unit counts, not weights or volumes. The
        * image id includes its namespace.
        *
-       * Parses dynamic Fusion/PML and may need updates when Picnic changes its pages.
+       * Reads the page as RSC or as Fusion, whichever Picnic serves; the RSC page has no `imageType`
+       * and no `priceRanges`. May need updates when Picnic changes its pages.
        * The backend can briefly fail after mutations; deleted recipes fail persistently.
-       * Some recipes reject particular portion counts with a page-rendering error.
+       * Some recipes are only offered for particular portion counts (e.g. steps of 4) and fail for others.
        * @param {string} recipeId The selling group id of either kind of recipe.
        * @param {RecipeOptions} [options] The portions, and whether to look up missing ingredient names.
        */
       async getRecipe(recipeId, options = {}) {
         const { portions } = options;
-        let details = (0, recipe_1.extractRecipeDetails)(recipeId, await this.getRecipeDetailsPage(recipeId, portions));
+        let details = await this.readRecipe(recipeId, portions);
         if (portions !== void 0 && details.portions !== portions) {
-          details = (0, recipe_1.extractRecipeDetails)(recipeId, await this.getRecipeDetailsPage(recipeId, portions));
+          details = await this.readRecipe(recipeId, portions);
           if (details.portions !== portions) {
             throw new Error(`Recipe ${recipeId} rendered ${details.portions} portions instead of ${portions}`);
           }
@@ -4365,6 +4854,19 @@ var require_service12 = __commonJS({
             selling_group_id: recipeId
           }
         }, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns the app's ingredient editor (`selling-group-component-edit-page`): the products an
+       * ingredient of a recipe can be swapped for, in groups, and the saved selection. Save a new
+       * selection with {@link updateRecipeIngredient}; for its `swapType`, a product of an `OWN` group is
+       * `WITHIN_SELLING_GROUP_COMPONENT` and one of a `SUGGESTED` group `POPULAR_SELECTION`.
+       * @param {string} recipeId The recipe id.
+       * @param {string} ingredientId The ingredient (selling group component) id.
+       * @param {number} portions The portions the recipe is shown for.
+       */
+      async getRecipeIngredientEditor(recipeId, ingredientId, portions) {
+        const page = await this.pages.getPage(`selling-group-component-edit-page?ingredient_id=${encodeURIComponent(ingredientId)}&selling_group_id=${encodeURIComponent(recipeId)}&portions=${portions}`);
+        return page.format === "rsc" ? (0, ingredient_editor_1.extractRscIngredientEditor)(ingredientId, page.content, this.http.countryCode) : (0, ingredient_editor_1.extractFusionIngredientEditor)(ingredientId, page.page);
       }
       /**
        * Updates an ingredient of a recipe, a catalog recipe or a user defined one: change its
@@ -4837,32 +5339,35 @@ function mapAllergens(allergens) {
     }))
   };
 }
+var isOrderable = (ingredient) => ingredient.isAvailable && ingredient.status === "ACTIVE";
 function mapIngredients(recipe) {
-  const seen = /* @__PURE__ */ new Set();
-  return recipe.ingredients.flatMap((ingredient) => {
-    if (ingredient.status !== "ACTIVE" || !ingredient.sellingUnitId) return [];
-    if (seen.has(ingredient.ingredientId)) return [];
-    seen.add(ingredient.ingredientId);
-    return [
-      {
-        id: ingredient.sellingUnitId,
-        ingredientId: ingredient.ingredientId,
-        name: ingredient.name ?? "",
-        imageId: ingredient.imageId,
-        displayPrice: ingredient.price ?? 0,
-        unitQuantity: ingredient.unitQuantity ?? "",
-        maxCount: DEFAULT_MAX_COUNT,
-        quantity: ingredient.quantity,
-        isCondiment: !ingredient.checked,
-        recipeQuantityText: ingredient.neededText,
-        originalPrice: ingredient.originalPrice,
-        priceRanges: ingredient.priceRanges?.map((tier) => ({
-          quantity: tier.from_quantity,
-          pricePerUnit: tier.price
-        })) ?? null
-      }
-    ];
-  });
+  const byId = /* @__PURE__ */ new Map();
+  for (const ingredient of recipe.ingredients) {
+    if (!ingredient.sellingUnitId) continue;
+    const current = byId.get(ingredient.ingredientId);
+    if (!current || !isOrderable(current) && isOrderable(ingredient)) {
+      byId.set(ingredient.ingredientId, ingredient);
+    }
+  }
+  return [...byId.values()].map((ingredient) => ({
+    id: ingredient.sellingUnitId,
+    ingredientId: ingredient.ingredientId,
+    name: ingredient.name ?? "",
+    imageId: ingredient.imageId,
+    displayPrice: ingredient.price ?? 0,
+    unitQuantity: ingredient.unitQuantity ?? "",
+    maxCount: DEFAULT_MAX_COUNT,
+    quantity: ingredient.quantity,
+    isCondiment: !ingredient.checked,
+    recipeQuantityText: ingredient.neededText,
+    originalPrice: ingredient.originalPrice,
+    priceRanges: ingredient.priceRanges?.map((tier) => ({
+      quantity: tier.from_quantity,
+      pricePerUnit: tier.price
+    })) ?? null,
+    isUnavailable: !isOrderable(ingredient),
+    unavailableReason: ingredient.unavailableReason
+  }));
 }
 function mapRecipeDetails(recipe) {
   return {
@@ -4892,7 +5397,7 @@ function packsPrice(ingredient, count2) {
   return { total, was: regular !== null && regular > total ? regular : null };
 }
 function recipePrice(recipe, portions = recipe.portions) {
-  const main = recipe.ingredients.filter((i) => !i.isCondiment);
+  const main = recipe.ingredients.filter((i) => !i.isCondiment && !i.isUnavailable);
   const total = main.reduce((sum, ing) => sum + packsPrice(ing, packs(ing, portions, recipe.portions)).total, 0);
   return { total, perServing: portions > 0 ? Math.round(total / portions) : total, portions };
 }
@@ -5150,7 +5655,8 @@ var RECIPES = [
       { product: "s1014", slot: slot(1), quantity: 2, text: "800 g" },
       { product: "s1015", slot: slot(2), quantity: 1, text: "1 stuk" },
       { product: "s1003", slot: slot(3), quantity: 1, text: "4 stuks" },
-      { product: "s1026", slot: slot(4), quantity: 1, text: "handje" }
+      { product: "s1026", slot: slot(4), quantity: 1, text: "handje" },
+      { product: "s1007", slot: slot(5), quantity: 1, text: "4 el" }
     ],
     steps: ["Fruit de ui.", "Voeg de tomaten toe en laat 20 minuten trekken.", "Pureer en serveer met croissants."]
   }
@@ -5173,7 +5679,9 @@ function recipeIngredients(recipe, portions) {
       recipeQuantityText: ing.text,
       recipePackageSize: product.unitQuantity,
       originalPrice: product.originalPrice,
-      priceRanges: product.priceRanges
+      priceRanges: product.priceRanges,
+      isUnavailable: product.isUnavailable,
+      unavailableReason: product.unavailableReason
     };
   });
 }
@@ -7463,9 +7971,14 @@ function themePage() {
   return {
     pageId: "theme-page-root",
     tokens: {},
+    tabs: [
+      { id: "tab-soup", title: "Soep" },
+      { id: "tab-stamppot", title: "Stamppot" }
+    ],
     sections: [
       {
         id: "winter_title",
+        tabId: null,
         title: { text: "Stamppot & soep", deeplink: null, label: null, laurel: null, large: true },
         blocks: [
           { type: "text", id: "winter_intro", text: "Warm de week door met stamppot en soep.", fontSize: null, bold: false },
@@ -7474,12 +7987,14 @@ function themePage() {
       },
       {
         id: "winter_recipes_title",
+        tabId: null,
         title: { text: "Klaar in 30 min", deeplink: deeplink("meals-page-root"), label: null, laurel: null, large: false },
         blocks: [{ type: "carousel", id: "winter_recipes", density: null, items: RECIPES.slice(0, 2).map(recipe) }]
       },
-      { id: "", title: null, blocks: [{ type: "divider" }] },
+      { id: "", tabId: null, title: null, blocks: [{ type: "divider" }] },
       {
         id: "winter_more_title",
+        tabId: null,
         title: { text: "Snel naar", deeplink: null, label: { text: "Acties", colorScheme: "promo" }, laurel: null, large: false },
         blocks: [
           {
@@ -7504,6 +8019,18 @@ function themePage() {
             ]
           }
         ]
+      },
+      {
+        id: "soup_title",
+        tabId: "tab-soup",
+        title: { text: "Voor in de soep", deeplink: null, label: null, laurel: null, large: false },
+        blocks: [{ type: "carousel", id: "soup_products", density: null, items: ["s1014", "s1015"].map(tile) }]
+      },
+      {
+        id: "stamppot_title",
+        tabId: "tab-stamppot",
+        title: { text: "Voor de stamppot", deeplink: null, label: null, laurel: null, large: false },
+        blocks: [{ type: "carousel", id: "stamppot_products", density: null, items: ["s1016", "s1026"].map(tile) }]
       }
     ]
   };
@@ -7543,7 +8070,16 @@ function recipeDetail(state, id, portions) {
   const ingredients = recipeIngredients(recipe, portions).map((ing) => {
     const swapped = ing.ingredientId ? state.ingredientChoice.get(`${id}:${ing.ingredientId}`) : void 0;
     const product = swapped ? productById(swapped) : null;
-    return product ? { ...ing, id: product.id, name: product.name, imageId: product.imageId, displayPrice: product.displayPrice, unitQuantity: product.unitQuantity } : ing;
+    return product ? {
+      ...ing,
+      id: product.id,
+      name: product.name,
+      imageId: product.imageId,
+      displayPrice: product.displayPrice,
+      unitQuantity: product.unitQuantity,
+      isUnavailable: product.isUnavailable,
+      unavailableReason: product.unavailableReason
+    } : ing;
   });
   return {
     id,
@@ -7587,8 +8123,8 @@ function ingredientEdit(state, recipeId, slotId) {
     ingredientId: ingredient.slot,
     subtitle: `${ingredient.text} volgens het originele recept`,
     groups: [
-      { title: own.name, alternatives: [tile(own)] },
-      { title: "Andere keuzes", alternatives: alternatives.map(tile) }
+      { title: own.name, isSuggestion: false, alternatives: [tile(own)] },
+      { title: "Andere keuzes", isSuggestion: true, alternatives: alternatives.map(tile) }
     ],
     selected: { [chosen]: 1 }
   };
@@ -7637,8 +8173,15 @@ function mealPlan(step, body) {
     const ids = Array.isArray(body?.recipeIds) ? body.recipeIds : [];
     const recipes = ids.map(recipeById).filter((r) => r !== null);
     const seen = /* @__PURE__ */ new Map();
+    const unavailable = /* @__PURE__ */ new Map();
     for (const recipe of recipes) {
       for (const ing of recipeIngredients(recipe, people || 2).filter((i) => !i.isCondiment)) {
+        if (ing.isUnavailable) {
+          const gone = unavailable.get(ing.id);
+          if (gone) gone.usedInRecipeIds.push(recipe.id);
+          else unavailable.set(ing.id, { id: ing.id, name: ing.name, imageId: ing.imageId, unavailableReason: ing.unavailableReason, usedInRecipeIds: [recipe.id] });
+          continue;
+        }
         const known = seen.get(ing.id);
         if (known) known.usedInRecipeIds.push(recipe.id);
         else
@@ -7658,6 +8201,7 @@ function mealPlan(step, body) {
     return ok({
       recipes: recipes.map((r) => ({ id: r.id, name: r.name, imageId: img(`recipe-${r.id.slice(-1)}`) })),
       items,
+      unavailableItems: [...unavailable.values()],
       totalPriceCents: items.reduce((n, i) => n + i.unitPriceCents * i.packagesNeeded, 0),
       packagesSaved: items.filter((i) => i.usedInRecipeIds.length > 1).length
     });
@@ -7846,7 +8390,7 @@ async function POST(request) {
   }
   try {
     const client = buildPicnicClient(token.trim(), countryCode);
-    await client.catalog.getSuggestions("");
+    await client.app.getBootstrapData();
     const response = NextResponse.json({ success: true });
     response.cookies.set(AUTH_COOKIE_NAME, token.trim(), {
       httpOnly: true,
@@ -7917,7 +8461,7 @@ async function POST2(request) {
       return response2;
     }
     const validatedClient = buildPicnicClient(authKey, countryCode);
-    await validatedClient.catalog.getSuggestions("");
+    await validatedClient.app.getBootstrapData();
     const response = NextResponse.json({ success: true });
     response.cookies.set(AUTH_COOKIE_NAME, authKey, {
       httpOnly: true,
@@ -7983,7 +8527,7 @@ async function POST4(request) {
       });
     }
     const validatedClient = buildPicnicClient(authKey, countryCode);
-    await validatedClient.catalog.getSuggestions("");
+    await validatedClient.app.getBootstrapData();
     const response = NextResponse.json({ success: true });
     response.cookies.set(AUTH_COOKIE_NAME, authKey, {
       httpOnly: true,
@@ -10901,7 +11445,7 @@ function buildIngredientGroups(recipes) {
   for (const recipe of recipes) {
     const seenInRecipe = /* @__PURE__ */ new Set();
     for (const ing of recipe.ingredients) {
-      if (ing.isCondiment) continue;
+      if (ing.isCondiment || ing.isUnavailable) continue;
       const key = ing.id;
       if (seenInRecipe.has(key)) continue;
       seenInRecipe.add(key);
@@ -10950,6 +11494,27 @@ function buildIngredientGroups(recipes) {
     usedInRecipeIds: e.usedInRecipeIds
   }));
 }
+function collectUnavailableItems(recipes) {
+  const items = /* @__PURE__ */ new Map();
+  for (const recipe of recipes) {
+    for (const ing of recipe.ingredients) {
+      if (ing.isCondiment || !ing.isUnavailable) continue;
+      const existing = items.get(ing.id);
+      if (!existing) {
+        items.set(ing.id, {
+          id: ing.id,
+          name: ing.name,
+          imageId: ing.imageId,
+          unavailableReason: ing.unavailableReason,
+          usedInRecipeIds: [recipe.id]
+        });
+      } else if (!existing.usedInRecipeIds.includes(recipe.id)) {
+        existing.usedInRecipeIds.push(recipe.id);
+      }
+    }
+  }
+  return [...items.values()];
+}
 function computeScore(groups) {
   let packagesSaved = 0;
   let totalPriceCents = 0;
@@ -10976,7 +11541,12 @@ function consolidateForDisplay(recipes) {
     usedInRecipeIds: g.usedInRecipeIds
   }));
   const { packagesSaved, totalPriceCents } = computeScore(groups);
-  return { items, packagesSaved, totalPriceCents };
+  return {
+    items,
+    unavailableItems: collectUnavailableItems(recipes),
+    packagesSaved,
+    totalPriceCents
+  };
 }
 
 // vendor/picnic-web/src/lib/meal-plan/find-combinations.ts
@@ -11218,10 +11788,11 @@ async function POST15(request) {
       }
       return NextResponse.json({ error: "Failed to load any recipe in the plan" }, { status: 502 });
     }
-    const { items, packagesSaved, totalPriceCents } = consolidateForDisplay(recipes);
+    const { items, unavailableItems, packagesSaved, totalPriceCents } = consolidateForDisplay(recipes);
     return NextResponse.json({
       recipes: recipes.map((r) => ({ id: r.id, name: r.name, imageId: r.imageId })),
       items,
+      unavailableItems,
       totalPriceCents,
       packagesSaved
     });
@@ -11826,122 +12397,30 @@ __export(route_exports40, {
   POST: () => POST17
 });
 
-// vendor/picnic-web/src/lib/recipe/parse-ingredient-edit.ts
-var GROUP_ID_PREFIX = "editable-selling-unit-list-";
-var SUBHEADER_ID_PREFIX = "editable-selling-unit-list-subheader-";
-var TILE_ID_RE = /^core_selling_unit_(s\d+)_stepper_state$/;
-var PRICE_RE = /^\d+[.,]\d{2}$/;
-var QUANTITY_RE = /^\d+(?:[.,]\d+)?\s*(?:x\s*\d+(?:[.,]\d+)?\s*)?(?:g|gram|kg|kilo|ml|milliliter|cl|l|liter|litre|st|stk|stuks?|st[üu]ck|pi[eè]ces?|pcs?|pack|pak)\.?$/i;
-var BACKGROUND_IMAGE_PREFIX = "picnic-page/";
-var HAS_WORD_RE = new RegExp("\\p{L}{2}", "u");
-function collectNodes(obj, match) {
-  const found = [];
-  const walk = (value) => {
-    if (Array.isArray(value)) {
-      for (const item of value) walk(item);
-      return;
-    }
-    if (typeof value !== "object" || value === null) return;
-    const record = value;
-    if (match(record)) {
-      found.push(record);
-      return;
-    }
-    for (const child of Object.values(record)) walk(child);
-  };
-  walk(obj);
-  return found;
-}
-function extractProductImageId(node) {
-  const images = collectNodes(node, (n) => n.type === "IMAGE");
-  for (const image of images) {
-    const source = image.source ?? image.fallbackSource;
-    const id = source?.id;
-    if (typeof id === "string" && !id.startsWith(BACKGROUND_IMAGE_PREFIX)) return id;
-  }
-  return null;
-}
-function extractPromotion(node) {
-  const carriers = collectNodes(
-    node,
-    (n) => typeof n.analytics === "object" && n.analytics !== null
-  );
-  for (const carrier of carriers) {
-    const contexts = carrier.analytics.contexts ?? [];
-    for (const context of contexts) {
-      if (typeof context !== "object" || context === null) continue;
-      const entry = context;
-      if (typeof entry.schema === "string" && entry.schema.includes("/promotion/")) {
-        return entry.data ?? null;
-      }
-    }
-  }
-  return null;
-}
-function toCents(text3) {
-  return Math.round(parseFloat(text3.replace(",", ".")) * 100);
-}
-function parseTile(node, sellingUnitId) {
-  const lines = collectMarkdowns(node).map((md) => cleanMarkdown(md).trim()).filter(Boolean);
-  const promotion = extractPromotion(node);
-  const promotionLabel = promotion?.promotion_label ?? null;
-  const chevronIndex = lines.indexOf(">");
-  const brand = chevronIndex >= 0 ? lines[chevronIndex + 1] ?? null : null;
-  const prices = lines.filter((line) => PRICE_RE.test(line));
-  const displayPrice = promotion?.price ?? (prices[0] ? toCents(prices[0]) : 0);
-  const strikethrough = promotion?.strikethrough_price ?? (prices[1] ? toCents(prices[1]) : null);
-  const originalPrice = strikethrough !== null && strikethrough !== void 0 && strikethrough > displayPrice ? strikethrough : null;
-  const lastPriceIndex = lines.reduce(
-    (last, line, index) => PRICE_RE.test(line) ? index : last,
-    -1
-  );
-  const afterPriceIndex = lastPriceIndex >= 0 ? lastPriceIndex + 1 : -1;
-  const matchedIndex = lines.findIndex((line) => QUANTITY_RE.test(line));
-  const quantityIndex = matchedIndex >= 0 ? matchedIndex : afterPriceIndex < lines.length ? afterPriceIndex : -1;
-  const unitQuantity = quantityIndex >= 0 ? lines[quantityIndex] : "";
-  const name = lines.find(
-    (line) => line !== ">" && line !== brand && line !== promotionLabel && !PRICE_RE.test(line) && !QUANTITY_RE.test(line) && HAS_WORD_RE.test(line)
-  ) ?? "";
-  const isUnavailable = prices.length === 0 && promotion?.price === void 0;
-  const trailing = quantityIndex >= 0 ? lines.slice(quantityIndex + 1).filter((line) => HAS_WORD_RE.test(line) && line !== name) : [];
+// vendor/picnic-web/src/lib/recipe/map-ingredient-editor.ts
+function mapIngredientEditor(editor) {
   return {
-    id: sellingUnitId,
-    name,
-    brand,
-    imageId: extractProductImageId(node),
-    displayPrice,
-    originalPrice,
-    promotionLabel,
-    unitQuantity,
-    tags: isUnavailable ? [] : trailing,
-    isUnavailable,
-    unavailableReason: isUnavailable ? trailing[0] ?? null : null
+    ingredientId: editor.ingredientId,
+    subtitle: editor.neededText ?? "",
+    groups: editor.groups.map((group) => ({
+      title: group.title,
+      isSuggestion: group.type === "SUGGESTED",
+      alternatives: group.options.map((option) => ({
+        id: option.sellingUnitId,
+        name: option.name,
+        brand: option.brand,
+        imageId: option.imageId,
+        displayPrice: option.price ?? 0,
+        originalPrice: option.originalPrice,
+        promotionLabel: option.promotionLabel,
+        unitQuantity: option.unitQuantity ?? "",
+        tags: option.tags,
+        isUnavailable: !option.isAvailable,
+        unavailableReason: option.unavailableReason
+      }))
+    })),
+    selected: editor.selected
   };
-}
-function extractSelected(rawPage) {
-  const boundaries = collectNodes(rawPage, (n) => n.id === "SellingGroupComponentEditingRootState");
-  const state = boundaries[0]?.state;
-  return state?.originallySelectedSellingUnits ?? {};
-}
-function parseIngredientEdit(rawPage, ingredientId) {
-  const header = findNodeById(rawPage, "ingredient-editing-header");
-  const headerLines = header ? collectMarkdowns(header).map((md) => cleanMarkdown(md).trim()).filter(Boolean) : [];
-  const subtitle = headerLines[1] ?? "";
-  const groupNodes = collectNodes(
-    rawPage,
-    (n) => typeof n.id === "string" && n.id.startsWith(GROUP_ID_PREFIX) && !n.id.startsWith(SUBHEADER_ID_PREFIX)
-  );
-  const groups = [];
-  for (const groupNode of groupNodes) {
-    const title = groupNode.id.slice(GROUP_ID_PREFIX.length);
-    const tiles = collectNodes(groupNode, (n) => typeof n.id === "string" && TILE_ID_RE.test(n.id));
-    const alternatives = tiles.map((tile) => {
-      const match = TILE_ID_RE.exec(tile.id);
-      return parseTile(tile, match ? match[1] : "");
-    });
-    if (alternatives.length > 0) groups.push({ title, alternatives });
-  }
-  return { ingredientId, subtitle, groups, selected: extractSelected(rawPage) };
 }
 
 // vendor/picnic-web/src/app/api/recipe/[id]/ingredient/[ingredientId]/route.ts
@@ -11950,13 +12429,8 @@ var INGREDIENT_ID_RE = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-
 function clampPortions(value) {
   return value !== null && Number.isFinite(value) && value > 0 ? Math.floor(value) : 1;
 }
-function fetchEditPage(client, recipeId, ingredientId, portions) {
-  return getFusionPage(
-    client,
-    `selling-group-component-edit-page?ingredient_id=${encodeURIComponent(
-      ingredientId
-    )}&selling_group_id=${encodeURIComponent(recipeId)}&portions=${portions}`
-  );
+function fetchIngredientEdit(client, recipeId, ingredientId, portions) {
+  return client.recipe.getRecipeIngredientEditor(recipeId, ingredientId, portions).then(mapIngredientEditor);
 }
 function validate(request, id, ingredientId) {
   const token = readAuthToken(request);
@@ -11978,8 +12452,7 @@ async function GET26(request, { params }) {
     const client = buildPicnicClient(checked.token, readCountryCode(request));
     const portionsParam = request.nextUrl.searchParams.get("portions");
     const portions = clampPortions(portionsParam ? parseInt(portionsParam, 10) : null);
-    const rawPage = await fetchEditPage(client, id, ingredientId, portions);
-    return NextResponse.json(parseIngredientEdit(rawPage, ingredientId));
+    return NextResponse.json(await fetchIngredientEdit(client, id, ingredientId, portions));
   } catch (error2) {
     if (isApiAuthError(error2)) {
       return NextResponse.json({ error: "Your token has expired" }, { status: 401 });
@@ -11988,8 +12461,9 @@ async function GET26(request, { params }) {
   }
 }
 function resolveSwapType(parsed, selectedIds) {
-  const ownIds = parsed.groups[0]?.alternatives.map((a) => a.id) ?? [];
-  const suggestedIds = parsed.groups.slice(1).flatMap((g) => g.alternatives.map((a) => a.id));
+  const idsIn = (isSuggestion) => parsed.groups.filter((group) => group.isSuggestion === isSuggestion).flatMap((group) => group.alternatives.map((a) => a.id));
+  const ownIds = idsIn(false);
+  const suggestedIds = idsIn(true);
   const originalIds = Object.keys(parsed.selected);
   const areSameSellingUnits = selectedIds.every((selectedId) => originalIds.includes(selectedId));
   const isWithinSameComponent = areSameSellingUnits || selectedIds.some((selectedId) => ownIds.includes(selectedId));
@@ -12021,10 +12495,7 @@ async function POST17(request, { params }) {
       await client.recipe.removeRecipeIngredient(id, ingredientId);
       return NextResponse.json({ success: true });
     }
-    const parsed = parseIngredientEdit(
-      await fetchEditPage(client, id, ingredientId, portions),
-      ingredientId
-    );
+    const parsed = await fetchIngredientEdit(client, id, ingredientId, portions);
     const swapType = resolveSwapType(parsed, selectedIds);
     const originalIds = Object.keys(parsed.selected);
     const quantityById = {};
@@ -12229,11 +12700,9 @@ async function GET30(request) {
   }
   try {
     const client = buildPicnicClient(token, countryCode);
-    const rawSuggestions = await client.catalog.getSuggestions(query);
-    const suggestions = rawSuggestions.map((s) => ({
-      id: s.id,
-      suggestion: s.suggestion
-    }));
+    const suggestions = (await client.catalog.getSuggestions(query)).map(
+      ({ id, suggestion }) => ({ id, suggestion })
+    );
     return NextResponse.json({ suggestions, query });
   } catch (error2) {
     if (isApiAuthError(error2)) {
@@ -12385,7 +12854,7 @@ function startDesk(env = process.env) {
     pictureCacheMb,
     allowedUsers,
     ingressOnly: env.INGRESS_ONLY === "1",
-    version: true ? "1.0.11" : "dev",
+    version: true ? "1.0.12" : "dev",
     routes: VENDORED_ROUTES,
     demo: demo ? demoShop() : void 0
   });

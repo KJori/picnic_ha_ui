@@ -619,6 +619,9 @@ export type RecipeIngredient = {
   originalPrice: number | null;
   /** Buy-more-pay-less tiers, or null if no bundle deal */
   priceRanges: BundleThreshold[] | null;
+  isUnavailable: boolean;
+  /** Reason text shown instead of a price, e.g. "Morgen niet op voorraad" */
+  unavailableReason: string | null;
 };
 
 export type RecipeDetail = {
@@ -664,6 +667,8 @@ export type IngredientAlternative = {
 
 export type IngredientAlternativeGroup = {
   title: string;
+  /** Suggestions rather than the ingredient's own variants */
+  isSuggestion: boolean;
   alternatives: IngredientAlternative[];
 };
 
@@ -671,7 +676,6 @@ export type IngredientEditData = {
   ingredientId: string;
   /** e.g. "125 g nach dem Originalrezept"; empty when the page omits it */
   subtitle: string;
-  /** First group is the ingredient's own variants; later groups are suggestions */
   groups: IngredientAlternativeGroup[];
   /** selling_unit_id -> quantity, as currently saved on the account */
   selected: Record<string, number>;
@@ -725,6 +729,18 @@ export type MealPlanShoppingItem = {
   usedInRecipeIds: string[];
 };
 
+/** An ingredient of the plan that can't be ordered; it isn't bought and doesn't count in the total. */
+export type MealPlanUnavailableItem = {
+  /** The selling_unit_id of the unavailable product. */
+  id: string;
+  name: string;
+  imageId: string | null;
+  /** Picnic's reason, e.g. "Morgen niet op voorraad" */
+  unavailableReason: string | null;
+  /** Every recipe id in the plan that uses this ingredient; the first one lists it. */
+  usedInRecipeIds: string[];
+};
+
 export type MealPlanSearchRequest = {
   /** Recipe ids to search within, already capped client-side (see MEAL_PLAN_MAX_CANDIDATES). */
   candidateIds: string[];
@@ -747,6 +763,7 @@ export type MealPlanShoppingListRequest = {
 export type MealPlanShoppingListResponse = {
   recipes: { id: string; name: string; imageId: string | null }[];
   items: MealPlanShoppingItem[];
+  unavailableItems: MealPlanUnavailableItem[];
   totalPriceCents: number;
   packagesSaved: number;
 };

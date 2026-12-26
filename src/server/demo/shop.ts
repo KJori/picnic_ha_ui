@@ -631,9 +631,14 @@ function themePage(): CmfPage {
   return {
     pageId: "theme-page-root",
     tokens: {},
+    tabs: [
+      { id: "tab-soup", title: "Soep" },
+      { id: "tab-stamppot", title: "Stamppot" },
+    ],
     sections: [
       {
         id: "winter_title",
+        tabId: null,
         title: { text: "Stamppot & soep", deeplink: null, label: null, laurel: null, large: true },
         blocks: [
           { type: "text", id: "winter_intro", text: "Warm de week door met stamppot en soep.", fontSize: null, bold: false },
@@ -642,12 +647,14 @@ function themePage(): CmfPage {
       },
       {
         id: "winter_recipes_title",
+        tabId: null,
         title: { text: "Klaar in 30 min", deeplink: deeplink("meals-page-root"), label: null, laurel: null, large: false },
         blocks: [{ type: "carousel", id: "winter_recipes", density: null, items: RECIPES.slice(0, 2).map(recipe) }],
       },
-      { id: "", title: null, blocks: [{ type: "divider" }] },
+      { id: "", tabId: null, title: null, blocks: [{ type: "divider" }] },
       {
         id: "winter_more_title",
+        tabId: null,
         title: { text: "Snel naar", deeplink: null, label: { text: "Acties", colorScheme: "promo" }, laurel: null, large: false },
         blocks: [
           {
@@ -672,6 +679,18 @@ function themePage(): CmfPage {
             ],
           },
         ],
+      },
+      {
+        id: "soup_title",
+        tabId: "tab-soup",
+        title: { text: "Voor in de soep", deeplink: null, label: null, laurel: null, large: false },
+        blocks: [{ type: "carousel", id: "soup_products", density: null, items: ["s1014", "s1015"].map(tile) }],
+      },
+      {
+        id: "stamppot_title",
+        tabId: "tab-stamppot",
+        title: { text: "Voor de stamppot", deeplink: null, label: null, laurel: null, large: false },
+        blocks: [{ type: "carousel", id: "stamppot_products", density: null, items: ["s1016", "s1026"].map(tile) }],
       },
     ],
   };
@@ -717,7 +736,16 @@ function recipeDetail(state: DemoState, id: string, portions: number): RecipeDet
     const swapped = ing.ingredientId ? state.ingredientChoice.get(`${id}:${ing.ingredientId}`) : undefined;
     const product = swapped ? productById(swapped) : null;
     return product
-      ? { ...ing, id: product.id, name: product.name, imageId: product.imageId, displayPrice: product.displayPrice, unitQuantity: product.unitQuantity }
+      ? {
+          ...ing,
+          id: product.id,
+          name: product.name,
+          imageId: product.imageId,
+          displayPrice: product.displayPrice,
+          unitQuantity: product.unitQuantity,
+          isUnavailable: product.isUnavailable,
+          unavailableReason: product.unavailableReason,
+        }
       : ing;
   });
   return {
@@ -763,8 +791,8 @@ function ingredientEdit(state: DemoState, recipeId: string, slotId: string | und
     ingredientId: ingredient.slot,
     subtitle: `${ingredient.text} volgens het originele recept`,
     groups: [
-      { title: own.name, alternatives: [tile(own)] },
-      { title: "Andere keuzes", alternatives: alternatives.map(tile) },
+      { title: own.name, isSuggestion: false, alternatives: [tile(own)] },
+      { title: "Andere keuzes", isSuggestion: true, alternatives: alternatives.map(tile) },
     ],
     selected: { [chosen]: 1 },
   };
@@ -817,8 +845,15 @@ function mealPlan(step: string | undefined, body: any): Json {
     const ids: string[] = Array.isArray(body?.recipeIds) ? body.recipeIds : [];
     const recipes = ids.map(recipeById).filter((r): r is NonNullable<typeof r> => r !== null);
     const seen = new Map<string, MealPlanShoppingListResponse["items"][number]>();
+    const unavailable = new Map<string, MealPlanShoppingListResponse["unavailableItems"][number]>();
     for (const recipe of recipes) {
       for (const ing of recipeIngredients(recipe, people || 2).filter((i) => !i.isCondiment)) {
+        if (ing.isUnavailable) {
+          const gone = unavailable.get(ing.id);
+          if (gone) gone.usedInRecipeIds.push(recipe.id);
+          else unavailable.set(ing.id, { id: ing.id, name: ing.name, imageId: ing.imageId, unavailableReason: ing.unavailableReason, usedInRecipeIds: [recipe.id] });
+          continue;
+        }
         const known = seen.get(ing.id);
         if (known) known.usedInRecipeIds.push(recipe.id);
         else
@@ -838,6 +873,7 @@ function mealPlan(step: string | undefined, body: any): Json {
     return ok<MealPlanShoppingListResponse>({
       recipes: recipes.map((r) => ({ id: r.id, name: r.name, imageId: img(`recipe-${r.id.slice(-1)}`) })),
       items,
+      unavailableItems: [...unavailable.values()],
       totalPriceCents: items.reduce((n, i) => n + i.unitPriceCents * i.packagesNeeded, 0),
       packagesSaved: items.filter((i) => i.usedInRecipeIds.length > 1).length,
     });

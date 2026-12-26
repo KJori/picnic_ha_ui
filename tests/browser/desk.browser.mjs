@@ -235,7 +235,16 @@ describe("Picnic Desk in a browser", () => {
     await page.locator(".aisles").getByRole("link", { name: /Winterse klassiekers/ }).click();
     // The sections in Picnic's order, each with its title.
     await page.locator(".cmf-section > h3").first().waitFor();
-    assert.deepEqual(await page.locator(".cmf-section > h3").allTextContents(), ["Stamppot & soep", "Klaar in 30 min", "ActiesSnel naar"]);
+    assert.deepEqual(await page.locator(".cmf-section > h3").allTextContents(), ["Stamppot & soep", "Klaar in 30 min", "ActiesSnel naar", "Voor in de soep"]);
+    // A page with tabs shows the sections of the open tab, the first at the start.
+    const tabs = page.locator(".cmf-tabs");
+    assert.deepEqual(await tabs.getByRole("tab").allTextContents(), ["Soep", "Stamppot"]);
+    assert.equal(await tabs.getByRole("tab", { name: "Soep" }).getAttribute("aria-selected"), "true");
+    await tabs.getByRole("tab", { name: "Stamppot" }).click();
+    await page.locator(".cmf-section > h3").filter({ hasText: "Voor de stamppot" }).waitFor();
+    assert.equal(await page.locator(".cmf-section > h3").filter({ hasText: "Voor in de soep" }).count(), 0);
+    await tabs.getByRole("tab", { name: "Soep" }).click();
+    await page.locator(".cmf-section > h3").filter({ hasText: "Voor in de soep" }).waitFor();
     await page.getByText("Warm de week door met stamppot en soep.").waitFor();
     assert.equal(await page.locator(".aisle[aria-current=page]").textContent(), "Winterse klassiekers");
     // Its products go in the basket like any other.
@@ -393,18 +402,48 @@ describe("Picnic Desk in a browser", () => {
     await page.context().close();
   });
 
+  test("an ingredient Picnic can't deliver: its reason, not ticked, not priced, and it can be swapped", async () => {
+    const page = await openPage();
+    await signIn(page);
+    await page.locator(".views").getByRole("link", { name: "Recipes" }).click();
+    await page.locator('.recipe-card[data-recipe="64a000000000000000000003"] a.recipe').click();
+    await page.getByRole("heading", { name: "Tomatensoep met croissant" }).waitFor();
+    const yoghurt = page.locator('.ingredient[data-product="s1007"]');
+    await yoghurt.getByText("Tijdelijk niet leverbaar").waitFor();
+    assert.equal(await yoghurt.locator('input[type="checkbox"]').isDisabled(), true);
+    assert.equal(await yoghurt.locator('input[type="checkbox"]').isChecked(), false);
+    assert.equal(await yoghurt.locator(".price").count(), 0, "no price for what can't be ordered");
+    await page.getByRole("button", { name: "Add 4 ingredients to the basket" }).waitFor();
+    await shot(page, "07b-recipe-unavailable");
+    // Swapped for one that can be ordered, it is ticked like the rest.
+    await page.getByRole("button", { name: "Change ingredient: Sojayoghurt naturel" }).click();
+    const editor = page.getByRole("dialog");
+    await editor.locator(".pick").filter({ hasText: "Tofu naturel" }).click();
+    await editor.getByRole("button", { name: "Save" }).click();
+    await editor.waitFor({ state: "detached" });
+    await page.locator('.ingredient[data-product="s1004"] input[type="checkbox"]:checked').waitFor();
+    assert.equal(await page.locator('.ingredient[data-product="s1007"]').count(), 0);
+    await page.getByRole("button", { name: "Add 5 ingredients to the basket" }).waitFor();
+    clean(page);
+    await page.context().close();
+  });
+
   test("a meal plan and its shopping list", async () => {
     const page = await openPage();
     await signIn(page);
     await page.locator(".views").getByRole("link", { name: "Recipes" }).click();
     await page.locator(".recipe-card").first().waitFor();
     await page.locator(".chips").getByRole("link", { name: /Meal plan/ }).click();
-    await page.locator(".plan-bar input").first().fill("2");
+    await page.locator(".plan-bar input").first().fill("3");
     await page.getByRole("button", { name: "Make a plan" }).click();
-    await page.locator(".recipe-card").nth(1).waitFor();
+    await page.locator(".recipe-card").nth(2).waitFor();
     await page.getByRole("button", { name: "Show shopping list" }).click();
     const list = page.getByRole("dialog");
     await list.getByText("packages saved").waitFor();
+    // What Picnic can't deliver is listed with its reason, under its recipe, without a price.
+    const yoghurt = list.locator(".ingredient.unavailable").filter({ hasText: "Sojayoghurt naturel" });
+    await yoghurt.getByText("Tijdelijk niet leverbaar").waitFor();
+    assert.equal(await yoghurt.locator(".price").count(), 0);
     await list.getByRole("button", { name: "Add everything to the basket" }).click();
     await list.getByRole("button", { name: "Added!" }).waitFor();
     await page.keyboard.press("Escape");

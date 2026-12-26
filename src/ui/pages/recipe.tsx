@@ -28,6 +28,9 @@ function scaleNeeded(text: string, portions: number, base: number): string {
   return `(${Number.isInteger(scaled) ? scaled : scaled.toFixed(1).replace(".", ",")} ${match[2]})`;
 }
 
+/** The ingredients ticked when the recipe opens: all but the cupboard ones and those that can't be ordered. */
+const ticksByDefault = (ingredient: RecipeIngredient) => !ingredient.isCondiment && !ingredient.isUnavailable;
+
 export function RecipeView({ recipeId }: { recipeId: string }) {
   const { t, d } = useT();
   const toast = useToast();
@@ -46,7 +49,7 @@ export function RecipeView({ recipeId }: { recipeId: string }) {
     if (!recipe || confirmed !== null) return;
     setPortions(recipe.portions);
     setConfirmed(recipe.portions);
-    setChecked(new Set(recipe.ingredients.filter((i) => !i.isCondiment).map((i) => i.id)));
+    setChecked(new Set(recipe.ingredients.filter(ticksByDefault).map((i) => i.id)));
   }, [recipe, confirmed]);
 
   const fetchFor = useCallback(
@@ -57,11 +60,13 @@ export function RecipeView({ recipeId }: { recipeId: string }) {
         return;
       }
       setChecked((prev) => {
-        // Keep what was unticked; tick ingredients that are new.
+        // Keep what was unticked; tick ingredients that are new or have become available
+        // (swapped for a product that can be ordered). Never tick one that can't be ordered.
         const next = new Set<string>();
         for (const ing of result.data.ingredients) {
+          if (ing.isUnavailable) continue;
           const known = recipe?.ingredients.find((i) => i.ingredientId === ing.ingredientId);
-          if (known ? prev.has(known.id) : !ing.isCondiment) next.add(ing.id);
+          if (known && !known.isUnavailable ? prev.has(known.id) : ticksByDefault(ing)) next.add(ing.id);
         }
         return next;
       });
@@ -95,7 +100,7 @@ export function RecipeView({ recipeId }: { recipeId: string }) {
   const main = recipe.ingredients.filter((i) => !i.isCondiment);
   const cupboard = recipe.ingredients.filter((i) => i.isCondiment);
   const price = recipePrice(recipe, shownPortions);
-  const chosen = recipe.ingredients.filter((i) => checked.has(i.id));
+  const chosen = recipe.ingredients.filter((i) => checked.has(i.id) && !i.isUnavailable);
   const chosenTotal = chosen.reduce((sum, ing) => sum + packsPrice(ing, packs(ing, shownPortions, base)).total, 0);
 
   const add = async () => {
@@ -270,14 +275,19 @@ function IngredientRow({
   const needed = ingredient.recipeQuantityText ? scaleNeeded(ingredient.recipeQuantityText, portions, base) : null;
   const { total, was } = packsPrice(ingredient, count);
   const have = cart.quantity(ingredient.id);
+  const unavailable = ingredient.isUnavailable;
   return (
     <li>
-      <label className="ingredient" data-product={ingredient.id}>
-        <input type="checkbox" checked={checked} onChange={onToggle} />
+      <label className={`ingredient ${unavailable ? "unavailable" : ""}`} data-product={ingredient.id}>
+        <input type="checkbox" checked={checked && !unavailable} disabled={unavailable} onChange={onToggle} aria-label={ingredient.name} />
         <Img id={ingredient.imageId} name={ingredient.name} />
         <span className="what">
           <b>{ingredient.name}</b>
-          <span>{[pack, needed].filter(Boolean).join(" ")}</span>
+          {unavailable ? (
+            <span className="gone">{ingredient.unavailableReason ?? t.recipeEditUnavailable}</span>
+          ) : (
+            <span>{[pack, needed].filter(Boolean).join(" ")}</span>
+          )}
           {have > 0 && <span className="have">{d.alreadyInBasket.replace("{n}", String(have))}</span>}
           <span>
             <button type="button" className="quiet" onClick={(e) => (e.preventDefault(), open(ingredient.id))}>
@@ -293,11 +303,15 @@ function IngredientRow({
             )}
           </span>
         </span>
-        <span className="times">{count} ×</span>
-        <span className="price">
-          {money(total)}
-          {was !== null && <s>{money(was)}</s>}
-        </span>
+        {!unavailable && (
+          <>
+            <span className="times">{count} ×</span>
+            <span className="price">
+              {money(total)}
+              {was !== null && <s>{money(was)}</s>}
+            </span>
+          </>
+        )}
       </label>
     </li>
   );

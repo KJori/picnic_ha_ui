@@ -250,6 +250,7 @@ button { cursor: pointer; }
 /* Theme pages (CMF): sections of products, recipes and labels that open pages. */
 .cmf-section > * + * { margin-top: .75rem; }
 .cmf-section h3 a { color: inherit; }
+.cmf-tabs { margin: 1.5rem 0 .5rem; }
 .cmf-jump { display: inline-flex; align-items: center; gap: .5rem; }
 .cmf-jump > span { display: inline-flex; flex-direction: column; align-items: flex-start; gap: .1rem; }
 .cmf-jump .picture { flex: none; width: 2rem; height: 2rem; display: grid; place-items: center; overflow: hidden; border-radius: 3px; background: var(--shelf); font-size: .8rem; color: var(--soft); }
@@ -300,6 +301,8 @@ button { cursor: pointer; }
 .ingredient .what b { display: block; font-weight: 600; line-height: 1.25; }
 .ingredient .what span { display: block; font-size: .875rem; color: var(--soft); }
 .ingredient .what .gone { color: var(--beet); font-weight: 600; }
+.ingredient.unavailable { cursor: default; }
+.ingredient.unavailable .picture { opacity: .6; }
 .ingredient .what .have { color: var(--crate); }
 .ingredient .times { color: var(--soft); font-variant-numeric: tabular-nums; }
 .ingredient .price { text-align: right; font-size: 1rem; }
