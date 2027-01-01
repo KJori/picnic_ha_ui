@@ -7989,7 +7989,18 @@ function themePage() {
         id: "winter_recipes_title",
         tabId: null,
         title: { text: "Klaar in 30 min", deeplink: deeplink("meals-page-root"), label: null, laurel: null, large: false },
-        blocks: [{ type: "carousel", id: "winter_recipes", density: null, items: RECIPES.slice(0, 2).map(recipe) }]
+        // Filter pills, as on the cookbook home.
+        blocks: [
+          {
+            type: "tabs",
+            id: "winter_recipe_pills",
+            tabs: [
+              { id: "pill_for_you", title: "Voor jou", block: { type: "carousel", id: "winter_recipes", density: null, items: RECIPES.slice(0, 2).map(recipe) } },
+              { id: "pill_new", title: "Nieuw", block: { type: "carousel", id: "winter_recipes_new", density: null, items: RECIPES.slice(2, 3).map(recipe) } },
+              { id: "pill_empty", title: "Leeg", block: { type: "carousel", id: "winter_recipes_empty", density: null, items: [] } }
+            ]
+          }
+        ]
       },
       { id: "", tabId: null, title: null, blocks: [{ type: "divider" }] },
       {
@@ -12854,7 +12865,7 @@ function startDesk(env = process.env) {
     pictureCacheMb,
     allowedUsers,
     ingressOnly: env.INGRESS_ONLY === "1",
-    version: true ? "1.0.12" : "dev",
+    version: true ? "1.0.13" : "dev",
     routes: VENDORED_ROUTES,
     demo: demo ? demoShop() : void 0
   });

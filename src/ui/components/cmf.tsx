@@ -134,9 +134,37 @@ function Title({ title }: { title: CmfSectionTitle }) {
   return <h3>{route ? <a href={href(route)}>{label}{text}</a> : <>{label}{text}</>}</h3>;
 }
 
+/**
+ * A row with filter pills ("Voor jou", "Nieuw" on the cookbook home), which
+ * picnic-api reads as a "tabs" block: the pills, and the block of the chosen
+ * one, the first at the start.
+ */
+function Pills({ block, tokens }: { block: Extract<CmfBlock, { type: "tabs" }>; tokens: Record<string, string> }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const tabs = block.tabs.filter((tab) => shows(tab.block));
+  const open = tabs.find((tab) => tab.id === picked) ?? tabs[0];
+  if (!open) return null;
+  return (
+    <>
+      {tabs.length > 1 && (
+        <div className="chips cmf-pills">
+          {tabs.map((tab) => (
+            <button key={tab.id} type="button" className="chip" aria-pressed={tab.id === open.id} onClick={() => setPicked(tab.id)}>
+              {tab.title}
+            </button>
+          ))}
+        </div>
+      )}
+      <Block key={open.id} block={open.block} tokens={tokens} />
+    </>
+  );
+}
+
 function Block({ block, tokens }: { block: CmfBlock; tokens: Record<string, string> }) {
   const { t } = useT();
   switch (block.type) {
+    case "tabs":
+      return <Pills block={block} tokens={tokens} />;
     case "carousel":
     case "list":
       return <Items items={block.items} tokens={tokens} />;
@@ -178,6 +206,7 @@ function Block({ block, tokens }: { block: CmfBlock; tokens: Record<string, stri
 function shows(block: CmfBlock): boolean {
   if (block.type === "carousel" || block.type === "list" || block.type === "personalPromotions") return block.items.length > 0;
   if (block.type === "text") return block.text.trim() !== "";
+  if (block.type === "tabs") return block.tabs.some((tab) => shows(tab.block));
   return true;
 }
 
