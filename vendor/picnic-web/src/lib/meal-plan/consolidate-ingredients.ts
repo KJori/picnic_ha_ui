@@ -1,4 +1,4 @@
-import type { MealPlanShoppingItem, RecipeDetail } from "@/lib/core/types";
+import type { MealPlanShoppingItem, MealPlanUnavailableItem, RecipeDetail } from "@/lib/core/types";
 import { packageFraction } from "@/lib/meal-plan/package-fraction";
 
 type IngredientGroup = {
@@ -16,7 +16,7 @@ type IngredientGroup = {
 };
 
 /**
- * Group every non-condiment ingredient across `recipes` by selling-unit id
+ * Group every orderable non-condiment ingredient across `recipes` by selling-unit id
  * (the product), computing the real packages-needed vs. packages you'd buy
  * shopping each recipe separately.
  *
@@ -43,7 +43,7 @@ function buildIngredientGroups(recipes: RecipeDetail[]): IngredientGroup[] {
   for (const recipe of recipes) {
     const seenInRecipe = new Set<string>();
     for (const ing of recipe.ingredients) {
-      if (ing.isCondiment) continue;
+      if (ing.isCondiment || ing.isUnavailable) continue;
       // Group by product, not by ing.ingredientId: that is a
       // selling_group_component_id, a slot within one recipe, so it never
       // matches across recipes and every group would hold exactly one recipe.
@@ -100,6 +100,29 @@ function buildIngredientGroups(recipes: RecipeDetail[]): IngredientGroup[] {
   }));
 }
 
+/** The unavailable non-condiment ingredients across `recipes`, one entry per product. */
+function collectUnavailableItems(recipes: RecipeDetail[]): MealPlanUnavailableItem[] {
+  const items = new Map<string, MealPlanUnavailableItem>();
+  for (const recipe of recipes) {
+    for (const ing of recipe.ingredients) {
+      if (ing.isCondiment || !ing.isUnavailable) continue;
+      const existing = items.get(ing.id);
+      if (!existing) {
+        items.set(ing.id, {
+          id: ing.id,
+          name: ing.name,
+          imageId: ing.imageId,
+          unavailableReason: ing.unavailableReason,
+          usedInRecipeIds: [recipe.id],
+        });
+      } else if (!existing.usedInRecipeIds.includes(recipe.id)) {
+        existing.usedInRecipeIds.push(recipe.id);
+      }
+    }
+  }
+  return [...items.values()];
+}
+
 /**
  * Compute packages saved and total price from ingredient groups.
  * Private helper used by both scoreCombination and consolidateForDisplay
@@ -133,10 +156,12 @@ export function scoreCombination(recipes: RecipeDetail[]): {
 
 /**
  * Full consolidated shopping list for display: one line per ingredient
- * (shared or not), called once for the chosen plan.
+ * (shared or not), called once for the chosen plan. Unavailable ingredients are
+ * listed apart: they can't be bought, so they count in neither score.
  */
 export function consolidateForDisplay(recipes: RecipeDetail[]): {
   items: MealPlanShoppingItem[];
+  unavailableItems: MealPlanUnavailableItem[];
   packagesSaved: number;
   totalPriceCents: number;
 } {
@@ -152,5 +177,10 @@ export function consolidateForDisplay(recipes: RecipeDetail[]): {
     usedInRecipeIds: g.usedInRecipeIds,
   }));
   const { packagesSaved, totalPriceCents } = computeScore(groups);
-  return { items, packagesSaved, totalPriceCents };
+  return {
+    items,
+    unavailableItems: collectUnavailableItems(recipes),
+    packagesSaved,
+    totalPriceCents,
+  };
 }

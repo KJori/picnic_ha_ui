@@ -21,9 +21,9 @@ export function packsPrice(ingredient: RecipeIngredient, count: number): { total
   return { total, was: regular !== null && regular > total ? regular : null };
 }
 
-/** The recipe's main ingredients (not what you probably have), as picnic-web prices it. */
+/** The recipe's main ingredients (not what you probably have, nor what can't be ordered), as picnic-web prices it. */
 export function recipePrice(recipe: Pick<RecipeDetail, "ingredients" | "portions">, portions = recipe.portions) {
-  const main = recipe.ingredients.filter((i) => !i.isCondiment);
+  const main = recipe.ingredients.filter((i) => !i.isCondiment && !i.isUnavailable);
   const total = main.reduce((sum, ing) => sum + packsPrice(ing, packs(ing, portions, recipe.portions)).total, 0);
   return { total, perServing: portions > 0 ? Math.round(total / portions) : total, portions };
 }

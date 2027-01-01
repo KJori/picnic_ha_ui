@@ -118,6 +118,8 @@ const ingredient = (over: Partial<RecipeIngredient>): RecipeIngredient => ({
   recipeQuantityText: null,
   originalPrice: null,
   priceRanges: null,
+  isUnavailable: false,
+  unavailableReason: null,
   ...over,
 });
 
@@ -132,6 +134,11 @@ test("recipe prices follow picnic-web's recipe page", () => {
     ingredients: [ingredient({ displayPrice: 300 }), ingredient({ displayPrice: 999, isCondiment: true })],
   };
   assert.deepEqual(recipePrice(recipe), { total: 300, perServing: 150, portions: 2 });
+  const withUnavailable = {
+    portions: 2,
+    ingredients: [ingredient({ displayPrice: 300 }), ingredient({ displayPrice: 500, isUnavailable: true, unavailableReason: "Tijdelijk niet leverbaar" })],
+  };
+  assert.deepEqual(recipePrice(withUnavailable), { total: 300, perServing: 150, portions: 2 }, "what can't be ordered doesn't count");
 });
 
 test("only real pictures are passed on", () => {

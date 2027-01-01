@@ -4,6 +4,32 @@ All notable changes to Picnic Desk. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the version
 numbers [Semantic Versioning](https://semver.org/).
 
+## [1.0.12]
+
+### Fixed
+
+- Recipes open again, and **Swap** on an ingredient works again. Picnic now
+  sends recipe pages and the choices for an ingredient in a new format,
+  which showed an error instead of the recipe.
+- Search suggestions show again. Picnic's app stopped asking for them the
+  old way, and the desk now asks the way the app does. Signing in with a
+  token no longer relies on that old way either.
+- An ingredient Picnic can't deliver no longer disappears from a recipe
+  without a word. It stays in the list with Picnic's reason (for example
+  "Tijdelijk niet leverbaar"), isn't ticked, doesn't count in the price, and
+  **Swap** lets you pick one that can be delivered. A meal plan's shopping
+  list shows such ingredients under their recipe, with the reason, and
+  leaves them out of the total and the basket.
+- A theme page with tabs shows them: the sections outside the tabs, then
+  the tabs, with the first one open. Before, the sections of every tab were
+  shown one after the other.
+
+### Changed
+
+- The desk now talks to Picnic with picnic-api 5.11, which brings the fixes
+  above and presents itself to Picnic as the current Picnic app (version
+  1.254).
+
 ## [1.0.11]
 
 ### Fixed
