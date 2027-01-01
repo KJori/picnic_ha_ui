@@ -4,6 +4,15 @@ All notable changes to Picnic Desk. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the version
 numbers [Semantic Versioning](https://semver.org/).
 
+## [1.0.13]
+
+### Fixed
+
+- A row of filter buttons on a theme page (such as "Voor jou" and "Nieuw"
+  above a row of recipes) shows again. The desk showed only the row's title
+  and nothing under it; it now shows the buttons, with the first one's
+  products or recipes, and the others a click away.
+
 ## [1.0.12]
 
 ### Fixed

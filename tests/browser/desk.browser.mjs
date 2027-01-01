@@ -253,6 +253,15 @@ describe("Picnic Desk in a browser", () => {
     await line(page, "s1001").waitFor();
     // Its recipes are recipe cards.
     assert.equal(await page.locator(".cmf-section .recipe-card").count(), 2);
+    // A row with filter pills shows the first pill's recipes; a pill with nothing in it isn't offered.
+    const pills = page.locator(".cmf-pills");
+    assert.deepEqual(await pills.getByRole("button").allTextContents(), ["Voor jou", "Nieuw"]);
+    assert.equal(await pills.getByRole("button", { name: "Voor jou" }).getAttribute("aria-pressed"), "true");
+    await pills.getByRole("button", { name: "Nieuw" }).click();
+    await page.locator(".cmf-section .recipe-card").filter({ hasText: "Tomatensoep met croissant" }).waitFor();
+    assert.equal(await page.locator(".cmf-section .recipe-card").count(), 1);
+    await pills.getByRole("button", { name: "Voor jou" }).click();
+    await page.locator(".cmf-section .recipe-card").nth(1).waitFor();
     await shot(page, "02b-theme-page");
     // Its links open the page they point to, routed as picnic-web routes Picnic's deep links.
     await page.locator(".cmf-jump").filter({ hasText: "Soep seizoen" }).click();
