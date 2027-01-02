@@ -3,7 +3,6 @@
  * so the demo cannot drift from what the real routes return: if picnic-web
  * changes a shape, this file stops compiling.
  */
-import type { CategoryItem } from "@/lib/category/category-types";
 import type {
   AllergenInfo,
   ComparisonPrice,
@@ -190,7 +189,10 @@ export function productDetail(id: string): ProductDetail | null {
 
 // ─── Categories ──────────────────────────────────────────────────────────────
 
-export const L1_CATEGORIES: { id: string; name: string; children: CategoryItem[] }[] = [
+/** A demo subcategory; the shop answers it as picnic-web's CategoryItem, which links to its page. */
+export type DemoSubcategory = { id: string; name: string; imageId: string };
+
+export const L1_CATEGORIES: { id: string; name: string; children: DemoSubcategory[] }[] = [
   {
     id: "21001",
     name: "Brood & ontbijt",

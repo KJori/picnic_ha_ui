@@ -50,6 +50,7 @@ import {
   formatDeliveryWindowText,
   formatEtaText,
 } from "@/lib/delivery/format-delivery-window";
+import type { SubcategoriesApiResponse } from "@/lib/category/category-types";
 import type { RscPageModel } from "@/lib/rsc/rsc-page-types";
 
 import {
@@ -131,7 +132,15 @@ export function demoShop(state = new DemoState()) {
         const id = segments[1];
         if (segments[2] === "subcategories") {
           const l1 = L1_CATEGORIES.find((c) => c.id === id);
-          return l1 ? ok({ title: l1.name, subcategories: l1.children }) : fail("Failed to load subcategories.", 502);
+          if (!l1) return fail("Failed to load subcategories.", 502);
+          return ok<SubcategoriesApiResponse>({
+            title: l1.name,
+            subcategories: l1.children.map((c) => ({
+              href: `/categories/${encodeURIComponent(l1.id)}/${encodeURIComponent(c.id)}`,
+              name: c.name,
+              imageId: c.imageId,
+            })),
+          });
         }
         if (segments[2] === "products") {
           const ids = L2_PRODUCTS[id];
@@ -515,6 +524,8 @@ function paymentProfile(): PaymentProfileData {
   return {
     preferredPaymentOptionId: "ideal-1",
     storedOptions: [{ id: "ideal-1", displayName: "iDEAL", account: "NL** DEMO 0000 0000 01", paymentMethod: "IDEAL", iconUrl: "" }],
+    // Adding payment methods is a wallet feature, which the desk leaves out.
+    addableMethods: [],
   };
 }
 
@@ -549,6 +560,7 @@ function checkout(state: DemoState, step: string | undefined, body: any, origin:
         totalDeposit: current.depositTotal,
         totalSavings: current.promoSavings,
         transactionExpiry: new Date(state.now() + 15 * 60 * 1000).toISOString(),
+        coupon: null,
       };
       return ok(data);
     }
@@ -632,9 +644,10 @@ function themePage(): CmfPage {
     pageId: "theme-page-root",
     tokens: {},
     tabs: [
-      { id: "tab-soup", title: "Soep" },
-      { id: "tab-stamppot", title: "Stamppot" },
+      { id: "tab-soup", title: "Soep", iconKey: null },
+      { id: "tab-stamppot", title: "Stamppot", iconKey: null },
     ],
+    tabStyle: "pill",
     sections: [
       {
         id: "winter_title",
@@ -673,7 +686,7 @@ function themePage(): CmfPage {
             id: "winter_links",
             density: null,
             items: [
-              { type: "link", link: { id: "promos", title: "Alle acties", imageId: null, deeplink: deeplink("promo-page-root"), label: null, laurel: null } },
+              { type: "link", link: { id: "promos", title: "Alle acties", imageId: null, deeplink: deeplink("promo-page-root"), label: null, laurel: null, isCard: false } },
               {
                 type: "card",
                 card: {
@@ -1049,6 +1062,7 @@ function parcels(): ParcelsPageData {
         ],
       },
     ],
+    registerLabel: null,
   };
 }
 

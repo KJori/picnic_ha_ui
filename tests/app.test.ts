@@ -493,7 +493,12 @@ describe("picnic-web's parsers on Picnic's real answers", () => {
         { id: "tomatenblokjes", suggestion: "tomatenblokjes" },
       ],
     });
-    assert.deepEqual(JSON.parse(JSON.parse(picnic.last("/pages/action/")!.body!).params), ["tom"]);
+    // Since picnic-api 5.12, as the app: Picnic answers 500 without a search id and a session id.
+    const [term, ids] = JSON.parse(JSON.parse(picnic.last("/pages/action/")!.body!).params);
+    assert.equal(term, "tom");
+    const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+    assert.match(ids.searchId, uuid);
+    assert.match(ids.searchSessionId, uuid);
     assert.equal(picnic.last("/suggest"), undefined, "the dropped /suggest route is not asked");
   });
 
@@ -793,6 +798,63 @@ describe("the desk's own routes", () => {
     for (const bad of ["../user", "a b", "x".repeat(90), "page?x=<script>"]) {
       assert.equal((await desk.get(`/api/desk/raw?page=${encodeURIComponent(bad)}`)).status, 400, bad);
     }
+  });
+});
+
+describe("what picnic-web 89badd9 changed", () => {
+  test("the category tree is still served, by the desk itself, and no other page", async () => {
+    const before = await desk.get("/api/rsc-pages?pageId=category-tree-root");
+    assert.equal(before.status, 401);
+    assert.equal(before.body.code, "TOKEN_EXPIRED");
+    await signIn(desk, picnic);
+    const payload = [
+      '1:I["./presentational-components/page/page-hydrator.tsx",["c"],"PageHydrator"]',
+      `0:["$","$L1",null,${JSON.stringify({ theme: { tokenRegistry: {} }, children: [] })}]`,
+    ].join("\n");
+    picnic.on("GET", /^\/pages\/category-tree-root/, new Response(payload, { headers: { "content-type": "text/x-component" } }));
+    const tree = await desk.get("/api/rsc-pages?pageId=category-tree-root");
+    assert.equal(tree.status, 200, JSON.stringify(tree.body));
+    assert.equal(tree.body.pageId, "category-tree-root");
+    assert.ok(Array.isArray(tree.body.nodes));
+    const asked = picnic.seen.length;
+    for (const pageId of ["home_page_root", "", "../user"]) {
+      const other = await desk.get(`/api/rsc-pages?${new URLSearchParams({ pageId })}`);
+      assert.equal(other.status, 400, pageId);
+    }
+    assert.equal(picnic.seen.length, asked, "other pages are not asked of Picnic");
+    const landing = await desk.get("/api/search/landing");
+    assert.notEqual(landing.status, 404, "picnic-web's search landing is served too");
+  });
+
+  test("a problem report's photos reach Picnic byte for byte", async () => {
+    await signIn(desk, picnic);
+    picnic.on("POST", "/deliveries/d1/feedback", json({ report_id: "r1" }));
+    picnic.on("PUT", "/deliveries/d1/feedback/r1/article/s1/images", json(null));
+    const photo = new Uint8Array(256).map((_, i) => i); // every byte value, which text would spoil
+    const form = new FormData();
+    form.set("issue", JSON.stringify({ articles: [{ articleId: "s1", quantity: 1, type: "LOW_QUALITY", classificationIds: ["c1"], comment: " bruin " }] }));
+    form.set("resolution", "REFUND");
+    form.append("photos:s1", new File([photo], "bad.jpg", { type: "image/jpeg" }));
+    const response = await FAKE_SAFE_FETCH(`${desk.base}/api/deliveries/d1/issue`, { method: "POST", headers: { "x-desk-base": desk.base }, body: form });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(await response.json(), { photosFailed: false });
+
+    const report = picnic.seen.find((s) => s.url.pathname.endsWith("/deliveries/d1/feedback"));
+    const sent = JSON.parse(report?.body ?? "null");
+    assert.equal(sent.desired_resolution, "REFUND");
+    assert.equal(sent.articles[0].feedback_comment, "bruin");
+    const upload = picnic.seen.find((s) => s.method === "PUT");
+    assert.ok(upload?.raw instanceof FormData);
+    const image = upload.raw.get("images");
+    assert.ok(image instanceof Blob);
+    assert.deepEqual(new Uint8Array(await image.arrayBuffer()), photo);
+  });
+
+  test("a problem report that is not a form is refused", async () => {
+    await signIn(desk, picnic);
+    const result = await desk.post("/api/deliveries/d1/issue", { issue: {} });
+    assert.equal(result.status, 400);
+    assert.equal(picnic.seen.filter((s) => s.url.pathname.includes("/feedback")).length, 0);
   });
 });
 

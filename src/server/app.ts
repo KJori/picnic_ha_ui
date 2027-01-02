@@ -220,7 +220,7 @@ export class Desk {
       send(res, 403, json(NOT_YOURS));
       return;
     }
-    let body: string | null;
+    let body: Buffer | null;
     try {
       body = await readBody(req);
     } catch {
@@ -500,7 +500,8 @@ export function pageBase(value: string | string[] | undefined): string | undefin
   }
 }
 
-async function readBody(req: IncomingMessage): Promise<string | null> {
+/** The body as bytes: a multipart body may hold pictures, which text would spoil. */
+async function readBody(req: IncomingMessage): Promise<Buffer | null> {
   if (req.method === "GET" || req.method === "HEAD") return null;
   const chunks: Buffer[] = [];
   let size = 0;
@@ -509,7 +510,7 @@ async function readBody(req: IncomingMessage): Promise<string | null> {
     if (size > MAX_BODY_BYTES) throw new Error("too large");
     chunks.push(chunk as Buffer);
   }
-  return chunks.length ? Buffer.concat(chunks).toString("utf8") : null;
+  return chunks.length ? Buffer.concat(chunks) : null;
 }
 
 type Reply = { body: Buffer | string; headers: Record<string, string> };

@@ -209,7 +209,8 @@ What goes where:
 - After paying, the bank sends the browser back to Picnic Desk. Behind Home
   Assistant that page may ask you to log in or show an error; the app confirms
   the order by itself, so close the bank's tab.
-- Not here: wallet, Family account, friend discount, shopping reminder.
+- Not here: wallet and payment methods, tipping the driver, Family account,
+  friend discount, shopping reminder.
 
 ## License
 

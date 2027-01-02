@@ -22,7 +22,7 @@ import { installFetchTimeout, installOnlyPicnic } from "./fetch-timeout";
 import { LANGUAGES, type Language } from "./desk-routes";
 import { demoShop } from "./demo/shop";
 import { DEFAULT_CACHE_MB } from "./pictures";
-import { VENDORED_ROUTES } from "./routes.generated";
+import { SERVED_ROUTES } from "./desk-picnic-routes";
 import { isCountry } from "./session";
 
 declare const DESK_VERSION: string;
@@ -69,7 +69,7 @@ export function startDesk(env: NodeJS.ProcessEnv = process.env) {
     allowedUsers,
     ingressOnly: env.INGRESS_ONLY === "1",
     version: typeof DESK_VERSION === "string" ? DESK_VERSION : "dev",
-    routes: VENDORED_ROUTES,
+    routes: SERVED_ROUTES,
     demo: demo ? demoShop() : undefined,
   });
 

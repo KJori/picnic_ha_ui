@@ -19,6 +19,7 @@ import { ErrorView, Hint, Loaded, Spinner, useLoad, useTitle, useToast } from ".
 import { ProductGrid, ProductSections, SortChoice } from "../components/products";
 import { Aisles, RscPageView } from "../components/rsc";
 import { api } from "../lib/api";
+import { subcategoryOf } from "../lib/categories";
 import { href, navigate, type Route } from "../lib/router";
 import { useT } from "../state/session";
 
@@ -238,7 +239,7 @@ function Category({ categoryId, subcategoryId, route }: { categoryId: string; su
     api(`categories/${encodeURIComponent(categoryId)}/subcategories`, { signal })
   );
   const subs = load.status === "ready" ? load.data.subcategories : [];
-  const chosen = subcategoryId ?? subs[0]?.id;
+  const chosen = subcategoryId ?? subs.map((sub) => subcategoryOf(sub, categoryId)).find((id) => id !== null) ?? undefined;
   useTitle(load.status === "ready" ? load.data.title : t.categoryFallbackTitle);
   return (
     <>
@@ -248,12 +249,7 @@ function Category({ categoryId, subcategoryId, route }: { categoryId: string; su
             <h2>{data.title || t.categoryFallbackTitle}</h2>
             <div className="chips">
               {data.subcategories.map((sub) => (
-                <a
-                  key={sub.id}
-                  className="chip"
-                  aria-pressed={sub.id === chosen}
-                  href={href(`/categories/${encodeURIComponent(categoryId)}/${encodeURIComponent(sub.id)}`)}
-                >
+                <a key={sub.href} className="chip" aria-pressed={subcategoryOf(sub, categoryId) === chosen} href={href(sub.href)}>
                   {sub.name}
                 </a>
               ))}
