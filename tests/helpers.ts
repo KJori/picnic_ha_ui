@@ -9,12 +9,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { Desk, type DeskOptions } from "../src/server/app";
-import { VENDORED_ROUTES } from "../src/server/routes.generated";
+import { SERVED_ROUTES } from "../src/server/desk-picnic-routes";
 
 export const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(new URL(`./fixtures/picnic/${name}`, import.meta.url), "utf8"));
 
-export type Seen = { method: string; url: URL; headers: Headers; body: string | null };
+/** `body` is a text body; `raw` is whatever was sent, such as the FormData of a picture upload. */
+export type Seen = { method: string; url: URL; headers: Headers; body: string | null; raw: unknown };
 type Answer = Response | ((seen: Seen) => Response | Promise<Response>);
 
 export const json = (value: unknown, init: ResponseInit = {}) =>
@@ -48,7 +49,7 @@ export class FakePicnic {
       }
       const method = (init?.method ?? "GET").toUpperCase();
       const body = typeof init?.body === "string" ? init.body : null;
-      const seen: Seen = { method, url, headers: new Headers(init?.headers), body };
+      const seen: Seen = { method, url, headers: new Headers(init?.headers), body, raw: init?.body ?? null };
       this.seen.push(seen);
       // Path relative to the API base, e.g. "/cart" or "/pages/search-page-results?search_term=x".
       const path = url.pathname.replace(/^\/api\/\d+/, "") + url.search;
@@ -203,7 +204,7 @@ export async function runDesk(options: Partial<DeskOptions> = {}): Promise<Runni
     language: "en",
     ingressOnly: false,
     version: "test",
-    routes: VENDORED_ROUTES,
+    routes: SERVED_ROUTES,
     watchPayments: false,
     ...options,
   });

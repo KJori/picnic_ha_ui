@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import { NextResponse } from "../src/server/next-server";
 import { Router, type RouteEntry } from "../src/server/router";
+import { DESK_PICNIC_ROUTES, SERVED_ROUTES } from "../src/server/desk-picnic-routes";
 import { VENDORED_ROUTES } from "../src/server/routes.generated";
 // @ts-expect-error plain JavaScript build script
 import { routeFiles, SKIPPED } from "../scripts/routes.mjs";
@@ -21,6 +22,12 @@ test("every picnic-web route is served, except the ones skipped on purpose", () 
   }
 });
 
+test("the desk's own Picnic routes are not picnic-web's, so a route picnic-web brings back is noticed", () => {
+  for (const route of DESK_PICNIC_ROUTES) {
+    assert.ok(!(routeFiles() as string[]).includes(route.path), `picnic-web serves ${route.path} again: drop the desk's own`);
+  }
+});
+
 test("picnic-web's own tests stay out of vendor/ (they need vitest and its fakes)", async () => {
   const { readdirSync } = await import("node:fs");
   const files = readdirSync(new URL("../vendor/picnic-web/src", import.meta.url), { recursive: true }) as string[];
@@ -28,9 +35,21 @@ test("picnic-web's own tests stay out of vendor/ (they need vitest and its fakes
   assert.deepEqual(files.filter((file) => /\.test\.tsx?$/.test(file)), []);
 });
 
-test("referral, family and wallet are not reachable", () => {
-  const router = new Router(VENDORED_ROUTES);
-  for (const path of ["user/referral", "user/family", "wallet", "wallet/balance", "wallet/transactions/t1"]) {
+test("referral, family, wallet and tipping are not reachable", () => {
+  const router = new Router(SERVED_ROUTES);
+  for (const path of [
+    "user/referral",
+    "user/family",
+    "wallet",
+    "wallet/balance",
+    "wallet/transactions/t1",
+    "wallet/debts",
+    "wallet/debts/status",
+    "wallet/payment-options",
+    "wallet/payment-options/o1",
+    "deliveries/d1/tip",
+    "tips/t1",
+  ]) {
     assert.equal(router.match("GET", path.split("/")).kind, "none", path);
   }
 });

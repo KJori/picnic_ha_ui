@@ -19,6 +19,13 @@ export const SKIPPED = {
   wallet: "wallet and payment methods: not wanted",
   "wallet/balance": "wallet and payment methods: not wanted",
   "wallet/transactions/[transactionId]": "wallet and payment methods: not wanted",
+  "wallet/debts": "wallet and payment methods: not wanted",
+  "wallet/debts/status": "wallet and payment methods: not wanted",
+  "wallet/payment-options": "wallet and payment methods: not wanted",
+  "wallet/payment-options/[optionId]": "wallet and payment methods: not wanted",
+  "deliveries/[deliveryId]/tip":
+    "tipping the driver: pays outside the desk's checkout, with a return address that does not work behind ingress",
+  "tips/[tipId]": "tipping the driver: see deliveries/[deliveryId]/tip",
   image: "replaced by /api/desk/image, which tries several picture variants",
 };
 
@@ -37,7 +44,7 @@ export function routeFiles() {
 
 function methodsOf(route) {
   const source = readFileSync(join(API, route, "route.ts"), "utf8");
-  return [...source.matchAll(/export async function (GET|POST|PUT|DELETE|PATCH)\b/g)].map((m) => m[1]);
+  return [...source.matchAll(/export (?:async )?function (GET|POST|PUT|DELETE|PATCH)\b/g)].map((m) => m[1]);
 }
 
 function render() {

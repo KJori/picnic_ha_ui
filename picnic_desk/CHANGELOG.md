@@ -4,6 +4,22 @@ All notable changes to Picnic Desk. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the version
 numbers [Semantic Versioning](https://semver.org/).
 
+## [1.0.14]
+
+### Fixed
+
+- Search suggestions work again. Picnic started refusing them unless they
+  are asked for the way the current app asks, with an id for the search.
+- A category page that lists whole categories (such as a store like
+  "Supermarkt") shows them as buttons that open each category, instead of
+  leaving them out.
+
+### Changed
+
+- The desk now talks to Picnic with picnic-api 5.12, as the current Picnic
+  app (version 1.255), and takes in picnic-web's latest version. The
+  categories and their aisles work as before.
+
 ## [1.0.13]
 
 ### Fixed

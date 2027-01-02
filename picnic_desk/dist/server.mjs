@@ -128,7 +128,7 @@ var require_http_client = __commonJS({
         this.authKey = options?.authKey || null;
         this.url = options?.url || `https://storefront-prod.${this.countryCode.toLowerCase()}.picnicinternational.com/api/${this.apiVersion}`;
         this.deviceId = options?.deviceId || "3C417201548B2E3B";
-        this.agent = options?.agent || "30100;1.254.0-15635;";
+        this.agent = options?.agent || "30100;1.255.0-15640;";
         this.timeout = options?.timeout ?? 3e4;
       }
       get baseHeaders() {
@@ -150,7 +150,8 @@ var require_http_client = __commonJS({
        * requests they don't cover.
        *
        * Objects passed as `data` are sent as JSON. A `Blob`, `ArrayBuffer` or typed array
-       * (e.g. `Uint8Array`) is sent as-is, with `Content-Type` set to `options.contentType`.
+       * (e.g. `Uint8Array`) is sent as-is, with `Content-Type` set to `options.contentType`, and a
+       * `FormData` as a multipart body.
        * Responses served as a React Server Components payload (`text/x-component`) are returned as
        * the raw text instead of being parsed as JSON. An error status throws a `PicnicApiError` with
        * the status and Picnic's error code, or a `CheckoutIssueError` when the cart can't be checked out.
@@ -179,7 +180,7 @@ var require_http_client = __commonJS({
       }
       /** Sends the request and throws for non-2xx responses; the body is left unread. */
       async fetchResponse(method, path, data, options) {
-        const isRawBody = data instanceof Blob || data instanceof ArrayBuffer || ArrayBuffer.isView(data);
+        const isRawBody = data instanceof FormData || data instanceof Blob || data instanceof ArrayBuffer || ArrayBuffer.isView(data);
         const requestUrl = /^https?:\/\//.test(path) ? path : `${this.url}${path}`;
         const sendAuthKey = options.authenticated ?? new URL(requestUrl).origin === new URL(this.url).origin;
         const { "x-picnic-auth": authKey, ...baseHeaders } = this.baseHeaders;
@@ -191,6 +192,8 @@ var require_http_client = __commonJS({
           ...options.headers
         });
         const body = data === null ? null : isRawBody ? data : JSON.stringify(data);
+        if (data instanceof FormData)
+          headers.delete("Content-Type");
         const response = await fetch(requestUrl, {
           method,
           headers,
@@ -1397,10 +1400,13 @@ var require_cmf_page = __commonJS({
     function extractCmfPage(content) {
       if (!(0, cmf_1.isCmfPage)(content))
         return null;
-      return { pageId: content.pageId, tokens: content.tokens, tabs: readTabs(content), sections: readCmfSections(content).map(({ section }) => section) };
+      return { pageId: content.pageId, tokens: content.tokens, tabs: readTabs(content), tabStyle: readTabStyle(content), sections: readCmfSections(content).map(({ section }) => section) };
     }
     function readTabs(content) {
-      return (0, cmf_1.collectCmfEffects)(content).flatMap(({ component }) => (0, cmf_1.tabsOf)(component)).map((tab) => ({ id: (0, raw_1.asString)(tab.id) ?? "", title: (0, raw_1.asString)(tab.title) ?? "" }));
+      return (0, cmf_1.collectCmfEffects)(content).flatMap(({ component }) => (0, cmf_1.tabsOf)(component)).map((tab) => ({ id: (0, raw_1.asString)(tab.id) ?? "", title: (0, raw_1.asString)(tab.title) ?? "", iconKey: (0, raw_1.asString)((0, raw_1.recordOf)(tab.icon).iconKey) }));
+    }
+    function readTabStyle(content) {
+      return (0, cmf_1.collectCmfEffects)(content).some(({ component }) => (0, cmf_1.tabsOf)(component).length > 0 && component.style === "segmented") ? "segmented" : "pill";
     }
     function readCmfSections(content) {
       const sections = [];
@@ -1544,18 +1550,20 @@ var require_cmf_page = __commonJS({
       return width > 0 && height > 0 ? width / height : null;
     }
     function readLink(item) {
-      const title = (0, raw_1.asString)(item.title);
-      if (!title)
+      const title = (0, raw_1.asString)(item.title) ?? "";
+      const laurel = (0, raw_1.asString)((0, raw_1.recordOf)(item.laurelLeaf).text);
+      if (!title && !laurel)
         return null;
       const label = (0, raw_1.recordOf)(item.label);
       const labelText = (0, raw_1.asString)(label.title);
       return {
-        id: (0, raw_1.asString)(item.id) ?? title,
+        id: (0, raw_1.asString)(item.id) ?? (title || laurel || ""),
         title,
         imageId: (0, raw_1.asString)(item.image),
         deeplink: (0, raw_1.asString)(item.deeplink) ?? deeplinkOf(item, "rowPress"),
         label: labelText ? { text: labelText, backgroundColor: (0, raw_1.asString)(label.backgroundColor), textColor: (0, raw_1.asString)(label.textColor) } : null,
-        laurel: (0, raw_1.asString)((0, raw_1.recordOf)(item.laurelLeaf).text)
+        laurel,
+        isCard: item.presentation === "CARD"
       };
     }
     function readMoreTile(item) {
@@ -1632,7 +1640,7 @@ var require_service = __commonJS({
        * Pages known to be RSC: `home_page_root`, `category-tree-root`, `subcategory-page?category_id=<id>`,
        * `category-product-overview?category_id=<id>`, `promotion-category-page?category_id=<id>`,
        * `profile-root`, `promo-page-root`, `promo-group-deep-dive?promo_group_id=<id>`,
-       * `search-page-results?search_term=<term>`, `search-page-index`, `meals-page-root`,
+       * `search-page-results?search_term=<term>`, `search-page-root`, `search-page-index`, `meals-page-root`,
        * `meals-category-page`, `meals-category-group-page`, `purchases-page-root`,
        * `purchased-deep-dive-page`, `basket-recommendations-root`,
        * `unavailability-replacements-page-root`, `product-details-page-root?id=<selling_unit_id>`,
@@ -1844,6 +1852,9 @@ var require_service2 = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.AuthService = void 0;
     var crypto_1 = __importDefault(__require("crypto"));
+    function hashPassword(password) {
+      return crypto_1.default.createHash("md5").update(password, "utf8").digest("hex");
+    }
     var AuthService = class {
       constructor(http) {
         this.http = http;
@@ -1854,7 +1865,7 @@ var require_service2 = __commonJS({
        * @param {string} password The password of the Picnic account.
        */
       async login(username, password) {
-        const secret = crypto_1.default.createHash("md5").update(password, "utf8").digest("hex");
+        const secret = hashPassword(password);
         const { data, headers } = await this.http.sendRequestWithHeaders("POST", `/user/login`, { key: username, secret, client_id: 30100 }, { authenticated: false });
         const authKey = headers.get("x-picnic-auth");
         if (!authKey) {
@@ -1910,6 +1921,72 @@ var require_service2 = __commonJS({
        */
       verifyPhoneNumber(phoneNumber, code) {
         return this.http.sendRequest("POST", `/user/phone_verification/verify`, { otp: code, phone_number: phoneNumber });
+      }
+      /**
+       * Sends the user an email with a link to choose a new password.
+       * @param {string} email The email address of the account.
+       */
+      requestPasswordReset(email) {
+        return this.http.sendRequest("POST", `/user/forgot_password`, { email }, { includePicnicHeaders: true, authenticated: false, headers: { "picnic-email": email } });
+      }
+      /**
+       * Sets a new password with the token of the link that {@link requestPasswordReset} sent.
+       * @param {string} token The token in the link.
+       * @param {string} newPassword The new password.
+       */
+      resetPassword(token, newPassword) {
+        return this.http.sendRequest("POST", `/user/forgot_password/update`, { new_secret: hashPassword(newPassword), token }, this.publicOptions());
+      }
+      /**
+       * Changes the account's email address, which is also the username.
+       * @param {ChangeEmailOptions} options The current and new address and the account's password.
+       */
+      changeEmail({ email, newEmail, password }) {
+        const body = { email, new_email: newEmail, secret: hashPassword(password) };
+        return this.http.sendRequest("PUT", `/user/email`, body, { includePicnicHeaders: true });
+      }
+      /**
+       * Asks to change the account's phone number. The token for the next steps,
+       * {@link generatePhoneNumberResetCode} and {@link verifyPhoneNumberReset}, comes to the user in a link.
+       */
+      requestPhoneNumberReset() {
+        return this.http.sendRequest("POST", `/user/reset-phone-number`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Sends a code to the new phone number.
+       * @param {string} token The token in the link.
+       * @param {string} phoneNumber The new phone number.
+       */
+      generatePhoneNumberResetCode(token, phoneNumber) {
+        const { clientId, clientVersion } = this.client();
+        const body = { phone_number: phoneNumber, token, client_id: clientId, client_version: clientVersion };
+        return this.http.sendRequest("POST", `/user/reset-phone-number/generate`, body, this.publicOptions());
+      }
+      /**
+       * Confirms the new phone number with the code sent to it.
+       * @param {VerifyPhoneNumberResetOptions} options The token in the link, the new phone number and the code.
+       */
+      verifyPhoneNumberReset({ token, phoneNumber, code }) {
+        const { clientId, clientVersion } = this.client();
+        const body = {
+          client_id: clientId,
+          client_version: clientVersion,
+          device_id: this.http.deviceId,
+          device_name: "notAvailable",
+          otp: code,
+          phone_number: phoneNumber,
+          token
+        };
+        return this.http.sendRequest("POST", `/user/reset-phone-number/verify`, body, this.publicOptions());
+      }
+      /** Options for the steps a user opens from a link, where the token replaces the login. */
+      publicOptions() {
+        return { includePicnicHeaders: true, authenticated: false, headers: { "picnic-country": this.http.countryCode } };
+      }
+      /** The client id and version in the agent, e.g. 30100 and "1.255.0" in `30100;1.255.0-15640;`. */
+      client() {
+        const [clientId, version = ""] = this.http.agent.split(";");
+        return { clientId: Number(clientId), clientVersion: version.split("-")[0] };
       }
     };
     exports.AuthService = AuthService;
@@ -2026,6 +2103,99 @@ var require_service3 = __commonJS({
           build_number: buildNumber
         };
         return this.http.sendRequest("POST", `/update_check`, body, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns the user's avatar.
+       */
+      getAvatar() {
+        return this.http.sendRequest("GET", `/profile-menu/avatar`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns the avatars the user can choose from.
+       */
+      getAvatarOptions() {
+        return this.http.sendRequest("GET", `/profile-menu/avatars`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Sets one of Picnic's avatars as the user's avatar.
+       * @param {string} imageId The `image_id`, from {@link getAvatarOptions}.
+       */
+      setAvatar(imageId) {
+        return this.http.sendRequest("PUT", `/profile-menu/avatar`, { type: "STANDARD_SELECTED", image_id: imageId }, { includePicnicHeaders: true });
+      }
+      /**
+       * Removes the user's avatar, which brings back the default one.
+       */
+      deleteAvatar() {
+        return this.http.sendRequest("DELETE", `/profile-menu/avatar`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns the weekly reminders to order. Picnic keeps them per device (the client's `deviceId`),
+       * so this doesn't return the ones set on the user's phone. Without reminders, Picnic can answer with an empty
+       * body, which gives an empty list here.
+       */
+      async getReminders() {
+        return await this.http.sendRequest("GET", `/reminders`, null, { includePicnicHeaders: true }) ?? { reminders: [] };
+      }
+      /**
+       * Replaces the weekly reminders to order of this device (see {@link getReminders}). The app shows
+       * the reminder itself, so Picnic only keeps the setting.
+       * @param {Reminder[]} reminders The reminders; an empty list removes them.
+       */
+      setReminders(reminders) {
+        return this.http.sendRequest("PUT", `/reminders`, reminders, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns the details that help the driver find an address, such as the floor and the intercom.
+       * @param {string} addressId The `address.id` of {@link getUser}.
+       */
+      getAddressSpecifications(addressId) {
+        return this.http.sendRequest("GET", `/address-specifications/${encodeURIComponent(addressId)}`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns the names of the address details the user can fill in.
+       */
+      getAddressSpecificationFields() {
+        return this.http.sendRequest("GET", `/address-specifications/enabled-fields`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns whether the app asks the user to fill in the details of an address.
+       * @param {string} addressId The `address.id` of {@link getUser}.
+       */
+      getAddressSpecificationMetadata(addressId) {
+        return this.http.sendRequest("GET", `/address-specifications/${encodeURIComponent(addressId)}/metadata`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Saves the details of an address.
+       * @param {AddressSpecificationInput} specification The address and its details.
+       */
+      setAddressSpecification(specification) {
+        return this.http.sendRequest("POST", `/address-specifications`, specification, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns a gift campaign the user is in.
+       * @param {string} userCampaignId The id, from the deeplink or message that announces the gift.
+       */
+      getGiftCampaign(userCampaignId) {
+        return this.http.sendRequest("GET", `/user-gift-campaigns/${encodeURIComponent(userCampaignId)}`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Chooses the gift of a campaign.
+       * @param {string} userCampaignId The id of the campaign.
+       * @param {string} articleId The id of the chosen gift.
+       */
+      selectGift(userCampaignId, articleId) {
+        return this.answerGiftCampaign({ user_campaign_id: userCampaignId, selected_article_id: articleId, status: "ACCEPTED" });
+      }
+      /**
+       * Turns down the gift of a campaign.
+       * @param {string} userCampaignId The id of the campaign.
+       */
+      rejectGift(userCampaignId) {
+        return this.answerGiftCampaign({ user_campaign_id: userCampaignId, status: "REJECTED" });
+      }
+      answerGiftCampaign(body) {
+        return this.http.sendRequest("POST", `/user-gift-campaigns/selection`, body, { includePicnicHeaders: true });
       }
     };
     exports.UserService = UserService;
@@ -2795,8 +2965,12 @@ var require_product_page = __commonJS({
 var require_service4 = __commonJS({
   "node_modules/picnic-api/lib/domains/catalog/service.js"(exports) {
     "use strict";
+    var __importDefault = exports && exports.__importDefault || function(mod) {
+      return mod && mod.__esModule ? mod : { "default": mod };
+    };
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CatalogService = void 0;
+    var crypto_1 = __importDefault(__require("crypto"));
     var promotions_1 = require_promotions();
     var favorites_1 = require_favorites();
     var search_1 = require_search();
@@ -2806,6 +2980,7 @@ var require_service4 = __commonJS({
     var product_page_1 = require_product_page();
     var cmf_page_1 = require_cmf_page();
     var comparison_price_1 = require_comparison_price();
+    var SEARCH_PAGE_ID = "search-page-root";
     var SEARCH_PARAMS_MODULE = "search-page-params/search-page-params-provider.tsx";
     var SEARCH_RESULTS_MODULE = "search-page-content/results/index.tsx";
     var SEARCH_CONTENT_MODULE = "search-page-content/index.tsx";
@@ -2938,6 +3113,25 @@ var require_service4 = __commonJS({
         return (0, search_1.extractSearchResults)(root[3] ?? {});
       }
       /**
+       * Returns what the app's search tab shows before a search: the shortcuts ("Snel naar") and the
+       * stores ("Alle winkels"). The app loads it with the `fetchSearchLanding` server action of the
+       * search page (`search-page-root`).
+       * @returns The landing as a {@link CmfPage}, or `null` for accounts whose search tab has no such
+       * landing; those see the category tree (`getCategories`).
+       */
+      async getSearchLanding() {
+        const loaded = await this.pages.load(SEARCH_PAGE_ID);
+        if (loaded.format === "fusion")
+          return null;
+        const page = loaded.payload;
+        const actionId = await this.pages.findServerActionId(page, SEARCH_CONTENT_MODULE, "fetchSearchLanding");
+        if (!actionId)
+          return null;
+        const landing = await this.pages.runServerAction(actionId, [null], page.version);
+        const { tokens } = (0, rsc_1.parseRscPageContent)(SEARCH_PAGE_ID, page);
+        return (0, cmf_page_1.extractCmfPage)({ ...(0, rsc_1.parseRscPageContent)(SEARCH_PAGE_ID, landing), tokens });
+      }
+      /**
        * Returns suggestions for a search term the way the app does while the user types: with the
        * `fetchSuggestions` server action of the search page (`search-page-index`). Terms the user
        * searched for before are among them. An empty query has no suggestions.
@@ -2954,7 +3148,7 @@ var require_service4 = __commonJS({
         const actionId = await this.pages.findServerActionId(page, SEARCH_CONTENT_MODULE, "fetchSuggestions");
         if (!actionId)
           throw new Error("The search page has no fetchSuggestions action");
-        const suggestions = await this.pages.runServerAction(actionId, [query], page.version);
+        const suggestions = await this.pages.runServerAction(actionId, [query, { searchId: crypto_1.default.randomUUID(), searchSessionId: crypto_1.default.randomUUID() }], page.version);
         return (0, search_1.extractSuggestions)((0, rsc_1.decodeRscValue)(suggestions, suggestions.rows["0"]));
       }
       /**
@@ -3438,6 +3632,17 @@ var require_service6 = __commonJS({
         }, { includePicnicHeaders: true });
       }
       /**
+       * Sets a coupon code ("kortingscode") on an order whose checkout has started and returns the order
+       * with its new total. Call it between {@link startCheckout} and {@link initiatePayment}, as the app
+       * does. Check `coupon_code.valid` on the result: it says whether Picnic accepts the code.
+       * @param {string} orderId The `order_id` that `startCheckout` returned.
+       * @param {string} couponCode The code the user typed.
+       */
+      setCouponCode(orderId, couponCode) {
+        const body = { transaction_id: orderId, coupon_code: couponCode.trim() };
+        return this.http.sendRequest("POST", `/cart/checkout/set_coupon_code`, body, { includePicnicHeaders: true });
+      }
+      /**
        * Initiates payment for a checkout order and returns a bank redirect URL.
        */
       initiatePayment(orderId, appReturnUrl) {
@@ -3473,6 +3678,22 @@ var require_service6 = __commonJS({
        */
       getOrderStatus(orderId) {
         return this.http.sendRequest("GET", `/cart/checkout/order/${encodeURIComponent(orderId)}/status`);
+      }
+      /**
+       * Returns an order whose checkout is in progress, e.g. to show it again after the app was closed.
+       * @param {string} orderId The `order_id` that `startCheckout` returned.
+       */
+      getCurrentCheckout(orderId) {
+        return this.http.sendRequest("POST", `/cart/checkout/current`, { transaction_id: orderId }, { includePicnicHeaders: true });
+      }
+      /**
+       * Tells Picnic how a payment ended, with the query string the payment provider added to the
+       * `app_return_url` of {@link initiatePayment}, and returns the order's status.
+       * @param {CompletePaymentOptions} options The order, the payment and the query string.
+       */
+      completePayment({ orderId, paymentId, queryString }) {
+        const body = { order_id: orderId, payment_id: paymentId, query_string: queryString };
+        return this.http.sendRequest("POST", `/cart/checkout/complete-payment`, body, { includePicnicHeaders: true });
       }
     };
     exports.CheckoutService = CheckoutService;
@@ -3749,6 +3970,92 @@ var require_service7 = __commonJS({
       getParcels() {
         return this.http.sendRequest("GET", `/parcels`, null, { includePicnicHeaders: true });
       }
+      /**
+       * Adds a parcel from another shop to the user's parcels.
+       * @param {string} barcode The barcode on the parcel or its label.
+       * @param {string} handlerId The carrier: "DHL" or "POST_NL".
+       */
+      registerParcel(barcode, handlerId) {
+        return this.http.sendRequest("POST", `/parcels/register`, { barcode, handler_id: handlerId }, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns the problems a user can report for an article, e.g. "DAMAGED".
+       * @param {string} articleId The id of the article in the delivery, e.g. "s1001524".
+       */
+      getArticleFeedbackClassifications(articleId) {
+        return this.http.sendRequest("GET", `/article-feedback-classifications/article/${encodeURIComponent(articleId)}`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns what Picnic offers for a problem with a delivery, such as a refund. This only looks up
+       * the options: report the problem with {@link reportDeliveryIssue}. When there are none, the app
+       * reports it as "FORCED_REPORT".
+       * @param {string} deliveryId The id of the delivery.
+       * @param {DeliveryIssue} issue The problem.
+       */
+      getIssueResolutionOptions(deliveryId, issue) {
+        const { articles, text: text3, desired_resolution } = issue;
+        return this.http.sendRequest("POST", `/deliveries/${encodeURIComponent(deliveryId)}/issue-resolution-options`, { text: text3, desired_resolution, articles }, { includePicnicHeaders: true });
+      }
+      /**
+       * Reports a problem with a delivery. Picnic acts on it, e.g. with a refund when that is the
+       * `desired_resolution`.
+       * @param {string} deliveryId The id of the delivery.
+       * @param {DeliveryIssue} issue The problem.
+       */
+      reportDeliveryIssue(deliveryId, issue) {
+        return this.http.sendRequest("POST", `/deliveries/${encodeURIComponent(deliveryId)}/feedback`, issue, { includePicnicHeaders: true });
+      }
+      /**
+       * Adds photos of an article to a reported problem.
+       * @param {string} deliveryId The id of the delivery.
+       * @param {string} reportId The `report_id` that {@link reportDeliveryIssue} returned.
+       * @param {string} articleId The id of the article in the photos.
+       * @param {ArticleImage[]} images The photos.
+       */
+      uploadDeliveryIssueImages(deliveryId, reportId, articleId, images) {
+        const body = new FormData();
+        for (const { data, filename } of images)
+          body.append("images", data, filename);
+        const path = `/deliveries/${encodeURIComponent(deliveryId)}/feedback/${encodeURIComponent(reportId)}/article/${encodeURIComponent(articleId)}/images`;
+        return this.http.sendRequest("PUT", path, body, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns the driver of a delivery and whether and how much the user can tip.
+       * @param {string} deliveryId The id of the delivery.
+       */
+      getTipConfig(deliveryId) {
+        return this.http.sendRequest("GET", `/tips/delivery/${encodeURIComponent(deliveryId)}/config`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Creates a tip for the driver of a delivery and returns its id. The tip is only paid after the
+       * user pays it: start that with {@link initiateTipPayment}.
+       * @param {string} deliveryId The id of the delivery.
+       * @param {number} amount The amount in cents, within the limits of {@link getTipConfig}.
+       * @param {string} [comment] A message for the driver.
+       */
+      submitTip(deliveryId, amount, comment) {
+        return this.http.sendRequest("POST", `/tips`, { delivery_id: deliveryId, value: amount, comment }, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns the payment of a tip that {@link submitTip} created. Its `checkout_status` says whether
+       * the tip is paid.
+       * @param {string} tipId The id of the tip.
+       */
+      getTipCheckout(tipId) {
+        return this.http.sendRequest("GET", `/tips/${encodeURIComponent(tipId)}/payment/checkout`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Starts the payment of a tip and returns where to send the user, like
+       * `checkout.initiatePayment` does for an order. Follow it with {@link getTipCheckout}.
+       * @param {string} tipId The id of the tip.
+       * @param {string} appReturnUrl Where the payment provider sends the user afterwards.
+       */
+      async initiateTipPayment(tipId, appReturnUrl) {
+        const checkout2 = await this.getTipCheckout(tipId);
+        const path = /^(https?:\/)?\//.test(checkout2.initiate_payment_uri) ? checkout2.initiate_payment_uri : `/${checkout2.initiate_payment_uri}`;
+        const body = { ...checkout2.initiate_payment_request, app_return_url: appReturnUrl };
+        return this.http.sendRequest("POST", path, body, { includePicnicHeaders: true });
+      }
     };
     exports.DeliveryService = DeliveryService;
   }
@@ -3852,6 +4159,65 @@ var require_service8 = __commonJS({
         const raw = await this.http.sendRequest("GET", `/wallet/transactions/${encodeURIComponent(walletTransactionId)}`);
         return (0, wallet_transaction_1.extractWalletTransaction)(walletTransactionId, raw);
       }
+      /**
+       * Returns a transaction's status and payment method, without its order lines.
+       * @param {string} walletTransactionId The id of the transaction.
+       */
+      getWalletTransactionStatus(walletTransactionId) {
+        return this.http.sendRequest("GET", `/wallet/transactions/${encodeURIComponent(walletTransactionId)}/summary`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Adds a payment method to the profile. The app adds a card through a separate card vault, which
+       * this doesn't support.
+       * @param {PaymentOptionInput} option The payment method, from `payment_methods` in the profile.
+       */
+      addPaymentOption(option) {
+        return this.http.sendRequest("POST", `/payment-profile/payment-options`, option, { includePicnicHeaders: true });
+      }
+      /**
+       * Changes a stored payment method, except a card (see {@link addPaymentOption}).
+       * @param {string} paymentOptionId The id, from `stored_payment_options` in the profile.
+       * @param {PaymentOptionInput} option The new details.
+       */
+      updatePaymentOption(paymentOptionId, option) {
+        return this.http.sendRequest("PUT", `/payment-profile/payment-options/${encodeURIComponent(paymentOptionId)}`, option, { includePicnicHeaders: true });
+      }
+      /**
+       * Removes a stored payment method.
+       * @param {string} paymentOptionId The id, from `stored_payment_options` in the profile.
+       */
+      deletePaymentOption(paymentOptionId) {
+        return this.http.sendRequest("DELETE", `/payment-profile/payment-options/${encodeURIComponent(paymentOptionId)}`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Makes a stored payment method the preferred one, which pays for the next orders.
+       * @param {string} paymentOptionId The id, from `stored_payment_options` in the profile.
+       */
+      setPreferredPaymentOption(paymentOptionId) {
+        return this.http.sendRequest("PUT", `/payment-profile/preferred-payment-option/${encodeURIComponent(paymentOptionId)}`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns the deliveries that still have to be paid.
+       */
+      getDebts() {
+        return this.http.sendRequest("GET", `/wallet/debts`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Returns the details of the debt of one delivery.
+       * @param {string} debtId The id of the debt, from {@link getDebts}.
+       */
+      getDebt(debtId) {
+        return this.http.sendRequest("GET", `/wallet/debts/${encodeURIComponent(debtId)}`, null, { includePicnicHeaders: true });
+      }
+      /**
+       * Starts the payment of a delivery's debt. Follow it with {@link getWalletTransactionStatus},
+       * using the `transaction_id` of the result.
+       * @param {string} deliveryId The id of the delivery.
+       * @param {string} returnUrl Where the payment provider sends the user afterwards.
+       */
+      initiateDebtPayment(deliveryId, returnUrl) {
+        return this.http.sendRequest("POST", `/wallet/debts/payments`, { delivery_id: deliveryId, return_url: returnUrl }, { includePicnicHeaders: true });
+      }
     };
     exports.PaymentService = PaymentService;
   }
@@ -3909,6 +4275,25 @@ var require_service9 = __commonJS({
        */
       setGeneralConsents(declarations) {
         return this.http.sendRequest("PUT", `/consents/general`, declarations);
+      }
+      /**
+       * Returns consent requests without a login, for a user who opened an opt-in link from an email.
+       * @param {string} optInToken The token in the link.
+       * @param {ConsentTopic[]} consentTopics List of consent topic keys to filter by.
+       * @param {ConsentTopicsStrategy} strategy Strategy to apply when fetching consents ("WIDE" or "NARROW").
+       */
+      findConsentsWithToken(optInToken, consentTopics, strategy) {
+        const publicUrl = this.http.url.replace("/api/", "/public-api/");
+        return this.http.sendRequest("POST", `${publicUrl}/consents/find`, { consent_topics: consentTopics, strategy, opt_in_token: optInToken }, { authenticated: false, headers: { "picnic-country": this.http.countryCode } });
+      }
+      /**
+       * Answers the consent requests of {@link findConsentsWithToken} without a login.
+       * @param {string} optInToken The token in the link.
+       * @param {ConsentDeclaration[]} declarations The consent declarations to apply.
+       */
+      setConsentsWithToken(optInToken, declarations) {
+        const publicUrl = this.http.url.replace("/api/", "/public-api/");
+        return this.http.sendRequest("POST", `${publicUrl}/consents`, { consent_declarations: declarations, opt_in_token: optInToken }, { authenticated: false, headers: { "picnic-country": this.http.countryCode } });
       }
     };
     exports.ConsentService = ConsentService;
@@ -4085,11 +4470,11 @@ var require_recipe = __commonJS({
           return;
         if (components.length === 0) {
           const list = obj.expression.match(/const components = (\[.*?\]);\n/s)?.[1];
-          components = parseJson(list) ?? [];
+          components = parseJson2(list) ?? [];
         }
         if (Object.keys(names).length === 0) {
           const map = obj.expression.match(/const translationsMap = (\{[^}]*\});/)?.[1];
-          names = parseJson(map?.replace(/([A-Z_]+):/g, '"$1":')) ?? {};
+          names = parseJson2(map?.replace(/([A-Z_]+):/g, '"$1":')) ?? {};
         }
       });
       const name = (code) => names[code] ?? code;
@@ -4098,7 +4483,7 @@ var require_recipe = __commonJS({
         return [component.id, { contains: (info?.allergy_info_contains ?? []).map(name), mayContain: (info?.allergy_info_may_contain ?? []).map(name) }];
       }));
     }
-    function parseJson(text3) {
+    function parseJson2(text3) {
       if (!text3)
         return null;
       try {
@@ -5206,11 +5591,18 @@ var NextRequest = class {
   // Promise<any>, as in Request.json() and Next.js: the copied picnic-web routes are written against that.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async json() {
-    if (this.#body === null || this.#body === "") throw new SyntaxError("Unexpected end of JSON input");
-    return JSON.parse(this.#body);
+    const text3 = await this.text();
+    if (text3 === "") throw new SyntaxError("Unexpected end of JSON input");
+    return JSON.parse(text3);
   }
   async text() {
-    return this.#body ?? "";
+    if (this.#body === null) return "";
+    return typeof this.#body === "string" ? this.#body : new TextDecoder().decode(this.#body);
+  }
+  /** Like Request.formData(): parses the body by its content-type, rejecting with a TypeError. */
+  async formData() {
+    const body = this.#body === null ? "" : typeof this.#body === "string" ? this.#body : new Uint8Array(this.#body);
+    return new Request(this.url, { method: "POST", headers: this.headers, body }).formData();
   }
 };
 var ResponseCookies = class {
@@ -5265,6 +5657,13 @@ var DEFAULT_COUNTRY_CODE = "NL";
 var COUNTRY_COOKIE_NAME = "picnic_country";
 function getImageCdnBase(countryCode) {
   return `https://storefront-prod.${countryCode.toLowerCase()}.picnicinternational.com/static/images`;
+}
+function parseCountryCode(value) {
+  const upper = value?.toUpperCase();
+  if (upper && SUPPORTED_COUNTRY_CODES.includes(upper)) {
+    return upper;
+  }
+  return DEFAULT_COUNTRY_CODE;
 }
 
 // vendor/picnic-web/src/lib/core/picnic-client.ts
@@ -7326,7 +7725,7 @@ async function readBody(req) {
     if (size > MAX_BODY_BYTES) throw new Error("too large");
     chunks.push(chunk);
   }
-  return chunks.length ? Buffer.concat(chunks).toString("utf8") : null;
+  return chunks.length ? Buffer.concat(chunks) : null;
 }
 var text2 = (message) => ({
   body: message,
@@ -7510,7 +7909,15 @@ function demoShop(state = new DemoState()) {
         const id = segments[1];
         if (segments[2] === "subcategories") {
           const l1 = L1_CATEGORIES.find((c) => c.id === id);
-          return l1 ? ok({ title: l1.name, subcategories: l1.children }) : fail("Failed to load subcategories.", 502);
+          if (!l1) return fail("Failed to load subcategories.", 502);
+          return ok({
+            title: l1.name,
+            subcategories: l1.children.map((c) => ({
+              href: `/categories/${encodeURIComponent(l1.id)}/${encodeURIComponent(c.id)}`,
+              name: c.name,
+              imageId: c.imageId
+            }))
+          });
         }
         if (segments[2] === "products") {
           const ids = L2_PRODUCTS[id];
@@ -7862,7 +8269,9 @@ function cartPost(state, segments, body, origin) {
 function paymentProfile() {
   return {
     preferredPaymentOptionId: "ideal-1",
-    storedOptions: [{ id: "ideal-1", displayName: "iDEAL", account: "NL** DEMO 0000 0000 01", paymentMethod: "IDEAL", iconUrl: "" }]
+    storedOptions: [{ id: "ideal-1", displayName: "iDEAL", account: "NL** DEMO 0000 0000 01", paymentMethod: "IDEAL", iconUrl: "" }],
+    // Adding payment methods is a wallet feature, which the desk leaves out.
+    addableMethods: []
   };
 }
 function checkout(state, step, body, origin) {
@@ -7895,7 +8304,8 @@ function checkout(state, step, body, origin) {
         totalCount: current.totalCount,
         totalDeposit: current.depositTotal,
         totalSavings: current.promoSavings,
-        transactionExpiry: new Date(state.now() + 15 * 60 * 1e3).toISOString()
+        transactionExpiry: new Date(state.now() + 15 * 60 * 1e3).toISOString(),
+        coupon: null
       };
       return ok(data);
     }
@@ -7972,9 +8382,10 @@ function themePage() {
     pageId: "theme-page-root",
     tokens: {},
     tabs: [
-      { id: "tab-soup", title: "Soep" },
-      { id: "tab-stamppot", title: "Stamppot" }
+      { id: "tab-soup", title: "Soep", iconKey: null },
+      { id: "tab-stamppot", title: "Stamppot", iconKey: null }
     ],
+    tabStyle: "pill",
     sections: [
       {
         id: "winter_title",
@@ -8013,7 +8424,7 @@ function themePage() {
             id: "winter_links",
             density: null,
             items: [
-              { type: "link", link: { id: "promos", title: "Alle acties", imageId: null, deeplink: deeplink("promo-page-root"), label: null, laurel: null } },
+              { type: "link", link: { id: "promos", title: "Alle acties", imageId: null, deeplink: deeplink("promo-page-root"), label: null, laurel: null, isCard: false } },
               {
                 type: "card",
                 card: {
@@ -8368,7 +8779,8 @@ function parcels() {
           { id: "p2", name: "PostNL-retour", statusText: "Opgehaald door Picnic", statusColor: null, dateText: "21 september 2026", parcelId: "3SDEMO0002" }
         ]
       }
-    ]
+    ],
+    registerLabel: null
   };
 }
 function parcel(id) {
@@ -8386,12 +8798,73 @@ function parcel(id) {
   };
 }
 
-// vendor/picnic-web/src/app/api/auth/login/route.ts
+// vendor/picnic-web/src/lib/core/picnic-route.ts
+var BadRequestError = class extends Error {
+};
+async function handlePicnicRoute(request, { route, error: errorMessage }, handler) {
+  const token = readAuthToken(request);
+  if (!token) return tokenExpired();
+  try {
+    const countryCode = readCountryCode(request);
+    const result = await handler(buildPicnicClient(token, countryCode), countryCode);
+    return NextResponse.json(result ?? { success: true });
+  } catch (error2) {
+    if (error2 instanceof BadRequestError) {
+      return NextResponse.json({ error: error2.message }, { status: 400 });
+    }
+    if (isApiAuthError(error2)) return tokenExpired();
+    console.error(`[${route}] Failed:`, error2 instanceof Error ? error2.message : "Unknown error");
+    return NextResponse.json({ error: errorMessage }, { status: 502 });
+  }
+}
+function tokenExpired() {
+  return NextResponse.json(
+    { error: "Your token has expired", code: "TOKEN_EXPIRED" },
+    { status: 401 }
+  );
+}
+async function readJsonBody(request) {
+  const body = await request.json().catch(() => null);
+  if (typeof body !== "object" || body === null) throw new BadRequestError("Invalid request body");
+  return body;
+}
+function requireText(body, key) {
+  const value = body[key];
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new BadRequestError(`${key} is required`);
+  }
+  return value.trim();
+}
+
+// vendor/picnic-web/src/app/api/auth/forgot-password/route.ts
 var route_exports = {};
 __export(route_exports, {
   POST: () => POST
 });
 async function POST(request) {
+  try {
+    const body = await readJsonBody(request);
+    const client = buildPicnicClientAnonymous(parseCountryCode(String(body.countryCode)));
+    await client.auth.requestPasswordReset(requireText(body, "email"));
+    return NextResponse.json({ success: true });
+  } catch (error2) {
+    if (error2 instanceof BadRequestError) {
+      return NextResponse.json({ error: error2.message }, { status: 400 });
+    }
+    console.error(
+      "[/api/auth/forgot-password] Failed:",
+      error2 instanceof Error ? error2.message : "Unknown error"
+    );
+    return NextResponse.json({ error: "Failed to request a new password." }, { status: 502 });
+  }
+}
+
+// vendor/picnic-web/src/app/api/auth/login/route.ts
+var route_exports2 = {};
+__export(route_exports2, {
+  POST: () => POST2
+});
+async function POST2(request) {
   const body = await request.json().catch(() => null);
   const token = body?.token;
   const rawCode = String(body?.countryCode ?? "").toUpperCase();
@@ -8428,11 +8901,11 @@ async function POST(request) {
 }
 
 // vendor/picnic-web/src/app/api/auth/login-credentials/route.ts
-var route_exports2 = {};
-__export(route_exports2, {
-  POST: () => POST2
+var route_exports3 = {};
+__export(route_exports3, {
+  POST: () => POST3
 });
-async function POST2(request) {
+async function POST3(request) {
   const body = await request.json().catch(() => null);
   const email = body?.email;
   const password = body?.password;
@@ -8495,11 +8968,11 @@ async function POST2(request) {
 }
 
 // vendor/picnic-web/src/app/api/auth/logout/route.ts
-var route_exports3 = {};
-__export(route_exports3, {
-  POST: () => POST3
+var route_exports4 = {};
+__export(route_exports4, {
+  POST: () => POST4
 });
-async function POST3() {
+async function POST4() {
   const response = NextResponse.json({ success: true });
   response.cookies.set(AUTH_COOKIE_NAME, "", {
     httpOnly: true,
@@ -8512,11 +8985,11 @@ async function POST3() {
 }
 
 // vendor/picnic-web/src/app/api/auth/verify-2fa/route.ts
-var route_exports4 = {};
-__export(route_exports4, {
-  POST: () => POST4
+var route_exports5 = {};
+__export(route_exports5, {
+  POST: () => POST5
 });
-async function POST4(request) {
+async function POST5(request) {
   const body = await request.json().catch(() => null);
   const partialToken = body?.partialToken;
   const code = body?.code;
@@ -8560,11 +9033,11 @@ async function POST4(request) {
 }
 
 // vendor/picnic-web/src/app/api/cart/route.ts
-var route_exports5 = {};
-__export(route_exports5, {
+var route_exports6 = {};
+__export(route_exports6, {
   DELETE: () => DELETE,
   GET: () => GET,
-  POST: () => POST5
+  POST: () => POST6
 });
 
 // vendor/picnic-web/src/lib/core/i18n/de.ts
@@ -8924,7 +9397,147 @@ var de = {
   deliveriesTrackingDriver: "Fahrer",
   deliveriesTrackingEta: "Voraussichtliche Ankunft",
   deliveriesTrackingNoMap: "Live-Karte noch nicht verfügbar.",
-  deliveriesTrackingLoading: "Tracking wird geladen..."
+  deliveriesTrackingLoading: "Tracking wird geladen...",
+  // Texts of our own for the pages below
+  saveError: "Speichern ist fehlgeschlagen. Bitte versuche es erneut.",
+  loadError: "Laden ist fehlgeschlagen. Bitte versuche es erneut.",
+  sendError: "Senden ist fehlgeschlagen. Bitte versuche es erneut.",
+  issueReportButton: "Problem melden",
+  issueAddPhoto: "Foto hinzufügen",
+  issuePhotoError: "Deine Meldung wurde gesendet, die Fotos aber nicht.",
+  tipOpen: "Wir können noch nicht sehen, ob deine Zahlung geklappt hat.",
+  yesLabel: "Ja",
+  noLabel: "Nein",
+  floorNumber: "{floor}. Etage",
+  // Coupon code (checkout), texts from the app
+  couponQuestion: "Hast du einen Rabattcode?",
+  couponTitle: "Rabattcode empfangen?",
+  couponSubtitle: "Füge ihn hier ein!",
+  couponPlaceholder: "Rabattcode",
+  couponEmpty: "Gib hier deinen Rabattcode ein",
+  couponInvalid: "Dieser Code ist leider nicht gültig...",
+  couponDiscount: "Rabatt",
+  // Payment methods, texts from the app
+  paymentAddTitle: "Füge eine neue Zahlmethode hinzu",
+  paymentDeleteTitle: "Zahlmethode löschen",
+  paymentDeleteBody: "Bist du sicher, dass du diese Zahlmethode löschen möchtest?",
+  paymentIbanLabel: "IBAN",
+  paymentIbanEmpty: "Gib hier deine IBAN ein",
+  paymentIbanInvalid: "Hmm, diese IBAN scheint nicht zu stimmen...",
+  paymentDirectDebitAgree: "Ich bestätige, dass ich per Bankeinzug zahlen möchte.",
+  paymentSecure: "Deine Informationen werden sicher gespeichert.",
+  // Open debts (wallet), texts from the app
+  debtsTitle: "Ausstehende Beträge",
+  debtDelivery: "Bestellung vom {date}",
+  debtFailed: "Deine Zahlung ist fehlgeschlagen.",
+  debtFailedDirectDebit: "Deine Zahlung per automatischen Bankeinzug ist fehlgeschlagen.",
+  debtPrompt: "Möchtest du den Betrag jetzt begleichen?",
+  debtPending: "Wir warten auf den Eingang deiner Zahlung. Noch nicht bezahlt?",
+  debtPay: "Zur Zahlung",
+  debtPaid: "Der offene Betrag wurde bezahlt",
+  debtPaymentFailed: "Die Zahlung ist fehlgeschlagen",
+  // Reporting a problem with an order, texts from the app
+  issueTitle: "Danke für dein Feedback",
+  issueSubtitle: "Womit können wir dir weiterhelfen?",
+  issueMissing: "Produkt fehlt",
+  issueQuality: "Produkt nicht in Ordnung",
+  issueLate: "Lieferung nicht pünktlich",
+  issueOther: "Oder etwas anderes? Sag’s uns hier.",
+  issueWhichProduct: "Um welches Produkt geht es?",
+  issueQuantityTitle: "Wie viele davon sind nicht ok?",
+  issueClassificationTitle: "Was stimmt nicht?",
+  issueCustomOption: "Etwas anderes, nämlich",
+  issueCustomPlaceholder: "Lass es uns wissen",
+  issueNext: "Weiter",
+  issueOverviewTitle: "Übersicht",
+  issueOverviewSubtitle: "Wir helfen dir so schnell wie möglich weiter.",
+  issueAllMissing: "Fehlt",
+  issuePartlyMissing: "{count} von {total} fehlt",
+  issueBadQuality: "Nicht in Ordnung",
+  issueAnotherTitle: "Womit können wir dir weiterhelfen?",
+  issueAddAnother: "Ein weiteres Problem melden",
+  issueAddComment: "Bemerkung hinzufügen",
+  issueRemovePhoto: "Foto löschen",
+  issueSend: "Abschicken",
+  issueLateTitle: "Danke fürs Bescheid geben",
+  issueLateSubtitle: "Möchtest du uns noch etwas sagen?",
+  issueOtherTitle: "Worum geht es?",
+  issueOtherSubtitle: "Wir sind ganz Ohr.",
+  issueCommentPlaceholder: "Schreib uns eine Nachricht",
+  issueResolutionTitle: "Oh, das tut uns leid!",
+  issueResolutionSubtitle: "Das war natürlich nicht unsere Absicht. Mit welcher Lösung würden wir dir helfen?",
+  issueResolutionFree: "Gratis Produkt",
+  issueResolutionRefund: "Geld zurück",
+  issueResolutionReport: "Nur melden",
+  issueThanks: "Danke fürs Weitergeben!",
+  issueRefundTitle: "Wir regeln das!",
+  issueRefundSubtitle: "Du bekommst den Betrag schnellstmöglich erstattet. Danke, dass du dich an uns gewendet hast!",
+  // Tipping the driver, texts from the app
+  tipTitle: "Zufrieden mit {name}?",
+  tipFooter: "Natürlich wird das Trinkgeld {name} direkt zugeordnet und zu 100% ausgezahlt",
+  tipCustomTitle: "Anderen Betrag auswählen",
+  tipMinimum: "Der Mindestbetrag ist {amount}",
+  tipMaximum: "Der Maximalbetrag ist {amount}",
+  tipComment: "Noch eine persönliche Nachricht?",
+  tipSend: "Senden",
+  tipThanks: "Du machst {name} super glücklich :) Wir geben dein Trinkgeld direkt weiter!",
+  tipDone: "Fertig",
+  // Profile, texts from the app
+  profileEmail: "E-Mail-Adresse",
+  profileEmailConfirmTitle: "Bestätigen",
+  profileEmailConfirmBody: "Deine neue E-Mail-Adresse lautet:",
+  profileEmailPassword: "Passwort bestätigen",
+  profileEmailWrongPassword: "Das Passwort stimmt leider nicht...",
+  avatarTitle: "Profilbild",
+  avatarRemove: "Foto löschen",
+  avatarRemoveTitle: "Bist du dir sicher?",
+  avatarRemoveBody: "Dein jetziges Profilfoto wird gelöscht.",
+  saveButton: "Speichern",
+  deleteButton: "Löschen",
+  changeButton: "Ändern",
+  // Address details, texts from the app
+  addressDetailsTitle: "Adressdetails",
+  addressDetailsSubtitle: "Hilf uns, deine Tür zu finden",
+  addressBuildingType: "Art des Gebäudes",
+  addressHouse: "Haus",
+  addressApartment: "Wohnung",
+  addressBuildingName: "Gebäudename",
+  addressBuildingNamePlaceholder: "z. B. Haus 1 oder Parkhfe",
+  addressFloor: "Etage",
+  addressFloorEmpty: "Bitte gib die Etage, auf der du wohnst an",
+  addressFloorGround: "Erdgeschoss",
+  addressApartmentNumber: "Wohnungsnummer",
+  addressApartmentNumberPlaceholder: "z. B. 124",
+  addressElevator: "Gibt es einen Aufzug?",
+  addressIntercom: "Sprechanlage",
+  addressIntercomPlaceholder: "z. B. Name oder Nummer",
+  addressAccessCodesHouse: "Zugangscode",
+  addressAccessCodesApartment: "Zugangscode",
+  addressAccessCodeLabel: "Code",
+  addressAccessCodePlaceholder: "z. B. 1234#",
+  addressGate: "Tor",
+  addressFirstDoor: "Erste Türe",
+  addressSecondDoor: "Zweite Türe",
+  addressElevatorCode: "Aufzug",
+  addressInstruction: "Zusatzhinweis",
+  addressInstructionPlaceholder: "Zusatzhinweis, der uns hilft, deine Tür zu finden",
+  // Forgotten password, texts from the app
+  forgotPasswordTitle: "Passwort vergessen?",
+  forgotPasswordBody: "Kein Problem! Sorgen wir dafür, dass du dich schnell wieder einloggen kannst :)",
+  forgotPasswordButton: "Passwort erstellen",
+  forgotPasswordSentTitle: "Post für dich!",
+  forgotPasswordSentBody: "Du hast einen Link erhalten, um ein neues Passwort zu erstellen. Nichts da? Check am besten auch deinen Spam-Ordner.",
+  // Registering a parcel, texts from the app
+  parcelBarcodeTitle: "Manuell eingeben",
+  parcelBarcodeLabel: "Barcode",
+  parcelBarcodeEmpty: "Gib hier deinen Barcode ein",
+  parcelBarcodeCheck: "Barcode kontrollieren",
+  parcelRejectedTitle: "Barcode nicht gültig...",
+  parcelRejectedBody: "Im Moment nehmen wir nur Pakete von DHL an.",
+  parcelPickedUpTitle: "Dieses Paket ist schon angemeldet",
+  parcelPickedUpBody: "Scanne einen anderen Barcode, um ein neues Paket anzumelden.",
+  parcelInvalidTitle: "Barcode nicht erkannt...",
+  parcelInvalidBody: "Kontrolliere, ob du den korrekten Code eingegeben hast und probier’s nochmal."
 };
 
 // vendor/picnic-web/src/lib/core/i18n/fr.ts
@@ -9284,7 +9897,147 @@ var fr = {
   deliveriesTrackingDriver: "Livreur",
   deliveriesTrackingEta: "Arrivée prévue",
   deliveriesTrackingNoMap: "Carte en direct pas encore disponible.",
-  deliveriesTrackingLoading: "Chargement du suivi..."
+  deliveriesTrackingLoading: "Chargement du suivi...",
+  // Texts of our own for the pages below
+  saveError: "L’enregistrement a échoué. Veuillez réessayer.",
+  loadError: "Le chargement a échoué. Veuillez réessayer.",
+  sendError: "L’envoi a échoué. Veuillez réessayer.",
+  issueReportButton: "Signaler un problème",
+  issueAddPhoto: "Ajouter une photo",
+  issuePhotoError: "Votre signalement a été envoyé, mais pas les photos.",
+  tipOpen: "Nous ne voyons pas encore si votre paiement a abouti.",
+  yesLabel: "Oui",
+  noLabel: "Non",
+  floorNumber: "Étage {floor}",
+  // Coupon code (checkout), texts from the app
+  couponQuestion: "Vous avez un code promo ?",
+  couponTitle: "Un code promo ?",
+  couponSubtitle: "Avez-vous un code promo ?",
+  couponPlaceholder: "Code promo",
+  couponEmpty: "Il nous manque un code promo ici",
+  couponInvalid: "Désolé, ce code n’est pas reconnu...",
+  couponDiscount: "Promo",
+  // Payment methods, texts from the app
+  paymentAddTitle: "Ajouter un nouveau moyen de paiement",
+  paymentDeleteTitle: "Supprimer cette carte",
+  paymentDeleteBody: "Êtes-vous sûr de vouloir supprimer ce moyen de paiement ?",
+  paymentIbanLabel: "IBAN",
+  paymentIbanEmpty: "Il nous manque votre IBAN ici",
+  paymentIbanInvalid: "Hum, cet IBAN semble incorrect...",
+  paymentDirectDebitAgree: "J'accepte de payer par prélèvement automatique.",
+  paymentSecure: "Nous sauvegardons vos données en toute sécurité.",
+  // Open debts (wallet), texts from the app
+  debtsTitle: "Reste à payer",
+  debtDelivery: "Livraison du {date}",
+  debtFailed: "Votre paiement a échoué.",
+  debtFailedDirectDebit: "Votre paiement par prélèvement automatique a échoué.",
+  debtPrompt: "Merci de bien vouloir procéder au paiement.",
+  debtPending: "Nous attendons la réception de votre paiement. Vous n’avez pas encore payé ?",
+  debtPay: "Payer maintenant",
+  debtPaid: "Merci, paiement effectué",
+  debtPaymentFailed: "Le paiement a échoué",
+  // Reporting a problem with an order, texts from the app
+  issueTitle: "Un pépin ?",
+  issueSubtitle: "Où l’avez-vous rencontré ?",
+  issueMissing: "Produit non reçu",
+  issueQuality: "Produit non conforme",
+  issueLate: "Livraison hors délais",
+  issueOther: "Ou autre chose ? Signalez-le ici.",
+  issueWhichProduct: "De quel produit s'agit-il ?",
+  issueQuantityTitle: "Combien de produits sont concernés ?",
+  issueClassificationTitle: "Que s’est-il passé ?",
+  issueCustomOption: "Autres, à savoir...",
+  issueCustomPlaceholder: "Racontez-nous ici",
+  issueNext: "Suivant",
+  issueOverviewTitle: "Aperçu",
+  issueOverviewSubtitle: "On s'en occupe tout de suite !",
+  issueAllMissing: "Non reçu",
+  issuePartlyMissing: "{count} sur {total} non reçu",
+  issueBadQuality: "Non conforme",
+  issueAnotherTitle: "De quel pépin s’agit-il ?",
+  issueAddAnother: "Signaler un autre pépin",
+  issueAddComment: "Ajouter un commentaire",
+  issueRemovePhoto: "Supprimer la photo",
+  issueSend: "Envoyer",
+  issueLateTitle: "Quel dommage !",
+  issueLateSubtitle: "Autre chose à ajouter ?",
+  issueOtherTitle: "Quel dommage !",
+  issueOtherSubtitle: "Que s’est-il passé ?",
+  issueCommentPlaceholder: "Racontez-nous ici",
+  issueResolutionTitle: "Nous sommes désolés de l'apprendre !",
+  issueResolutionSubtitle: "Nous allons nous rattraper. Que pouvons-nous faire pour vous ?",
+  issueResolutionFree: "Produit gratuit",
+  issueResolutionRefund: "Remboursement",
+  issueResolutionReport: "Signaler uniquement",
+  issueThanks: "Merci pour votre retour !",
+  issueRefundTitle: "On s'en occupe !",
+  issueRefundSubtitle: "Vous recevrez votre remboursement très vite. Merci de nous avoir contactés !",
+  // Tipping the driver, texts from the app
+  tipTitle: "Satisfait de {name}?",
+  tipFooter: "Votre pourboire a bien été envoyé à {name} :)",
+  tipCustomTitle: "Choisir un autre montant",
+  tipMinimum: "Le montant minimum est de {amount}",
+  tipMaximum: "Le montant maximum est de {amount}",
+  tipComment: "Souhaitez-vous ajouter un message?",
+  tipSend: "Envoyer",
+  tipThanks: "Votre pourboire est immédiatement envoyé à {name} :) Merci encore !",
+  tipDone: "Fermer",
+  // Profile, texts from the app
+  profileEmail: "Adresse email",
+  profileEmailConfirmTitle: "Vérifions",
+  profileEmailConfirmBody: "Votre nouvelle adresse email est :",
+  profileEmailPassword: "Confirmer avec un mot de passe",
+  profileEmailWrongPassword: "Désolé, ce mot de passe est incorrect...",
+  avatarTitle: "Ma photo de profil",
+  avatarRemove: "Supprimer la photo",
+  avatarRemoveTitle: "Pas de regret ?",
+  avatarRemoveBody: "Si vous confirmez, votre photo de profil sera supprimée pour de bon.",
+  saveButton: "Enregistrer",
+  deleteButton: "Supprimer",
+  changeButton: "Changer",
+  // Address details, texts from the app
+  addressDetailsTitle: "Détails de l'adresse",
+  addressDetailsSubtitle: "Guidez-nous jusqu’à votre porte",
+  addressBuildingType: "Type de bâtiment",
+  addressHouse: "Maison",
+  addressApartment: "Appartement",
+  addressBuildingName: "Nom du bâtiment",
+  addressBuildingNamePlaceholder: "Ex : btiment C",
+  addressFloor: "Étage",
+  addressFloorEmpty: "Indiquez votre étage",
+  addressFloorGround: "Rez-de-chaussée",
+  addressApartmentNumber: "Nº d’appartement",
+  addressApartmentNumberPlaceholder: "Ex : 124",
+  addressElevator: "Avez-vous un ascenseur ?",
+  addressIntercom: "Interphone",
+  addressIntercomPlaceholder: "Ex : nom ou nº d’appartement",
+  addressAccessCodesHouse: "Code d’accès",
+  addressAccessCodesApartment: "Code(s) d’accès",
+  addressAccessCodeLabel: "Code",
+  addressAccessCodePlaceholder: "Ex : 1234#",
+  addressGate: "Portail",
+  addressFirstDoor: "1ère porte",
+  addressSecondDoor: "2ème porte",
+  addressElevatorCode: "Ascenseur",
+  addressInstruction: "Autres instructions",
+  addressInstructionPlaceholder: "Si besoin, ajoutez plus d’infos ici.",
+  // Forgotten password, texts from the app
+  forgotPasswordTitle: "Mot de passe oublié ?",
+  forgotPasswordBody: "Pas de problème ! Assurez-vous de pouvoir vous connecter à nouveau plus rapidement :)",
+  forgotPasswordButton: "Réinitialiser votre mot de passe",
+  forgotPasswordSentTitle: "Vous avez du courrier !",
+  forgotPasswordSentBody: "Nous vous avons envoyé un lien pour créer un nouveau mot de passe. Vous n'avez rien reçu ? Pensez à vérifier vos courriers indésirables.",
+  // Registering a parcel, texts from the app
+  parcelBarcodeTitle: "Saisir manuellement",
+  parcelBarcodeLabel: "Code-barres",
+  parcelBarcodeEmpty: "Indiquez votre code-barres ici",
+  parcelBarcodeCheck: "Vérifier le code-barres",
+  parcelRejectedTitle: "Code-barres invalide...",
+  parcelRejectedBody: "Désolé, pour l’instant nous n’acceptons que les retours colis DHL.",
+  parcelPickedUpTitle: "Ce colis est déjà enregistré",
+  parcelPickedUpBody: "Scannez un autre code-barres pour enregistrer un nouveau colis.",
+  parcelInvalidTitle: "Code-barres inconnu...",
+  parcelInvalidBody: "Veillez à ce que le code-barres soit correct et recommencez à nouveau."
 };
 
 // vendor/picnic-web/src/lib/core/i18n/nl.ts
@@ -9644,7 +10397,147 @@ var nl = {
   deliveriesTrackingDriver: "Bezorger",
   deliveriesTrackingEta: "Verwachte aankomst",
   deliveriesTrackingNoMap: "Live routekaart is nog niet beschikbaar.",
-  deliveriesTrackingLoading: "Tracking laden..."
+  deliveriesTrackingLoading: "Tracking laden...",
+  // Texts of our own for the pages below
+  saveError: "Opslaan is niet gelukt. Probeer het opnieuw.",
+  loadError: "Laden is niet gelukt. Probeer het opnieuw.",
+  sendError: "Versturen is niet gelukt. Probeer het opnieuw.",
+  issueReportButton: "Probleem melden",
+  issueAddPhoto: "Foto toevoegen",
+  issuePhotoError: "Je melding is verstuurd, maar de foto’s niet.",
+  tipOpen: "We kunnen nog niet zien of je betaling is gelukt.",
+  yesLabel: "Ja",
+  noLabel: "Nee",
+  floorNumber: "{floor}e verdieping",
+  // Coupon code (checkout), texts from the app
+  couponQuestion: "Heb je een kortingscode?",
+  couponTitle: "Kortingscode ontvangen?",
+  couponSubtitle: "Vul 'm hier in!",
+  couponPlaceholder: "Kortingscode",
+  couponEmpty: "Vul hier je kortingscode in",
+  couponInvalid: "Sorry, deze code is niet geldig...",
+  couponDiscount: "Korting",
+  // Payment methods, texts from the app
+  paymentAddTitle: "Betaalmethode toevoegen",
+  paymentDeleteTitle: "Betaalmethode verwijderen",
+  paymentDeleteBody: "Weet je zeker dat je deze betaalmethode wilt verwijderen?",
+  paymentIbanLabel: "IBAN",
+  paymentIbanEmpty: "Vul hier je IBAN in",
+  paymentIbanInvalid: "Hmm, deze IBAN klopt niet helemaal...",
+  paymentDirectDebitAgree: "Ik ga akkoord met betalen via automatische afschrijving.",
+  paymentSecure: "We slaan je gegevens veilig op.",
+  // Open debts (wallet), texts from the app
+  debtsTitle: "Openstaande bedragen",
+  debtDelivery: "Bezorging van {date}",
+  debtFailed: "Je betaling is mislukt.",
+  debtFailedDirectDebit: "Je betaling via automatische afschrijving is mislukt.",
+  debtPrompt: "Zou je het bedrag alsnog willen overmaken?",
+  debtPending: "We wachten tot je betaling bij ons binnen is. Nog niet betaald?",
+  debtPay: "Nu betalen",
+  debtPaid: "Gelukt, je hebt betaald",
+  debtPaymentFailed: "Helaas, je betaling is mislukt",
+  // Reporting a problem with an order, texts from the app
+  issueTitle: "Dat is vervelend",
+  issueSubtitle: "Wat is er mis?",
+  issueMissing: "Product niet ontvangen",
+  issueQuality: "Product niet in orde",
+  issueLate: "Bezorging niet op tijd",
+  issueOther: "Of is er iets anders?",
+  issueWhichProduct: "Om welk product gaat het?",
+  issueQuantityTitle: "Om hoeveel producten gaat het?",
+  issueClassificationTitle: "Wat is er mis?",
+  issueCustomOption: "Anders, namelijk...",
+  issueCustomPlaceholder: "Beschrijf wat er mis is",
+  issueNext: "Volgende",
+  issueOverviewTitle: "Overzicht",
+  issueOverviewSubtitle: "We lossen het zo snel mogelijk op",
+  issueAllMissing: "Niet ontvangen",
+  issuePartlyMissing: "{count} van {total} niet ontvangen",
+  issueBadQuality: "Niet in orde",
+  issueAnotherTitle: "Wat voor probleem wil je melden?",
+  issueAddAnother: "Nog een probleem melden",
+  issueAddComment: "Opmerking toevoegen",
+  issueRemovePhoto: "Foto verwijderen",
+  issueSend: "Versturen",
+  issueLateTitle: "Goed dat je het laat weten",
+  issueLateSubtitle: "Wil je nog iets kwijt?",
+  issueOtherTitle: "Wat kan er beter?",
+  issueOtherSubtitle: "We horen het graag!",
+  issueCommentPlaceholder: "Laat een berichtje achter",
+  issueResolutionTitle: "Wat vervelend!",
+  issueResolutionSubtitle: "Dat is natuurlijk niet de bedoeling. Hoe kunnen we dit het beste oplossen?",
+  issueResolutionFree: "Gratis in mandje",
+  issueResolutionRefund: "Geld terug",
+  issueResolutionReport: "Alleen melden",
+  issueThanks: "Bedankt voor je feedback!",
+  issueRefundTitle: "Wordt geregeld!",
+  issueRefundSubtitle: "Je krijgt het bedrag zo snel mogelijk terug. Bedankt voor het doorgeven!",
+  // Tipping the driver, texts from the app
+  tipTitle: "Blij met {name}?",
+  tipFooter: "Gaat 100% naar {name}",
+  tipCustomTitle: "Kies een ander bedrag",
+  tipMinimum: "Het minimale bedrag is {amount}",
+  tipMaximum: "Het maximale bedrag is {amount}",
+  tipComment: "Wil je nog iets persoonlijks zeggen?",
+  tipSend: "Versturen",
+  tipThanks: "Daar maak je {name} enorm blij mee :)",
+  tipDone: "Klaar",
+  // Profile, texts from the app
+  profileEmail: "E-mailadres",
+  profileEmailConfirmTitle: "Even dubbelchecken",
+  profileEmailConfirmBody: "Je nieuwe e-mailadres is:",
+  profileEmailPassword: "Bevestig met wachtwoord",
+  profileEmailWrongPassword: "Sorry, dat wachtwoord klopt niet...",
+  avatarTitle: "Profielfoto",
+  avatarRemove: "Foto verwijderen",
+  avatarRemoveTitle: "Weet je het zeker?",
+  avatarRemoveBody: "Je huidige profielfoto wordt verwijderd.",
+  saveButton: "Opslaan",
+  deleteButton: "Verwijderen",
+  changeButton: "Wijzigen",
+  // Address details, texts from the app
+  addressDetailsTitle: "Adresgegevens",
+  addressDetailsSubtitle: "Help ons je voordeur vinden",
+  addressBuildingType: "Type gebouw",
+  addressHouse: "Huis",
+  addressApartment: "Appartement",
+  addressBuildingName: "Naam gebouw",
+  addressBuildingNamePlaceholder: "Bv. Gebouw A",
+  addressFloor: "Verdieping",
+  addressFloorEmpty: "Selecteer op welke verdieping je woont",
+  addressFloorGround: "Begane grond",
+  addressApartmentNumber: "Appartementnummer",
+  addressApartmentNumberPlaceholder: "bijv. 124",
+  addressElevator: "Is er een lift aanwezig?",
+  addressIntercom: "Intercom",
+  addressIntercomPlaceholder: "Bv. naam of nummer",
+  addressAccessCodesHouse: "Toegangscode",
+  addressAccessCodesApartment: "Toegangscodes",
+  addressAccessCodeLabel: "Code",
+  addressAccessCodePlaceholder: "Bv. 1234#",
+  addressGate: "Hek",
+  addressFirstDoor: "Eerste deur",
+  addressSecondDoor: "Tweede deur",
+  addressElevatorCode: "Lift",
+  addressInstruction: "Extra instructie",
+  addressInstructionPlaceholder: "Vul hier extra informatie in die nuttig kan zijn om je voordeur te vinden",
+  // Forgotten password, texts from the app
+  forgotPasswordTitle: "Wachtwoord vergeten?",
+  forgotPasswordBody: "Laten we zorgen dat je snel weer kunt inloggen!",
+  forgotPasswordButton: "Wachtwoord herstellen",
+  forgotPasswordSentTitle: "Je hebt mail!",
+  forgotPasswordSentBody: "We hebben je een link gestuurd om een nieuw wachtwoord aan te maken. Niets ontvangen? Kijk dan even in je spambox.",
+  // Registering a parcel, texts from the app
+  parcelBarcodeTitle: "Handmatig invoeren",
+  parcelBarcodeLabel: "Barcode",
+  parcelBarcodeEmpty: "Vul hier je barcode in",
+  parcelBarcodeCheck: "Barcode controleren",
+  parcelRejectedTitle: "Barcode niet geldig...",
+  parcelRejectedBody: "We nemen op dit moment alleen pakketjes van DHL en PostNL mee.",
+  parcelPickedUpTitle: "Dit pakketje is al aangemeld",
+  parcelPickedUpBody: "Scan een andere barcode om een nieuw pakket aan te melden.",
+  parcelInvalidTitle: "Barcode niet herkend...",
+  parcelInvalidBody: "Controleer of je de juiste code hebt ingevoerd en probeer het opnieuw."
 };
 
 // vendor/picnic-web/src/lib/core/i18n/index.ts
@@ -9768,7 +10661,7 @@ async function DELETE(request) {
     return NextResponse.json({ error: "Failed to clear cart. Please try again." }, { status: 502 });
   }
 }
-async function POST5(request) {
+async function POST6(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -9816,11 +10709,11 @@ async function POST5(request) {
 }
 
 // vendor/picnic-web/src/app/api/cart/checkout/cancel/route.ts
-var route_exports6 = {};
-__export(route_exports6, {
-  POST: () => POST6
+var route_exports7 = {};
+__export(route_exports7, {
+  POST: () => POST7
 });
-async function POST6(request) {
+async function POST7(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -9859,11 +10752,11 @@ async function POST6(request) {
 }
 
 // vendor/picnic-web/src/app/api/cart/checkout/confirm/route.ts
-var route_exports7 = {};
-__export(route_exports7, {
-  POST: () => POST7
+var route_exports8 = {};
+__export(route_exports8, {
+  POST: () => POST8
 });
-async function POST7(request) {
+async function POST8(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -9914,12 +10807,81 @@ async function POST7(request) {
   }
 }
 
-// vendor/picnic-web/src/app/api/cart/checkout/initiate/route.ts
-var route_exports8 = {};
-__export(route_exports8, {
-  POST: () => POST8
+// vendor/picnic-web/src/app/api/cart/checkout/coupon/route.ts
+var route_exports9 = {};
+__export(route_exports9, {
+  POST: () => POST9
 });
-async function POST8(request) {
+
+// vendor/picnic-web/src/lib/checkout/map-checkout.ts
+var ADDABLE_PAYMENT_METHODS = /* @__PURE__ */ new Set(["IDEAL", "WERO", "PAY_BY_BANK", "DIRECT_DEBIT"]);
+function mapCheckoutStart(result) {
+  return {
+    orderId: result.order_id,
+    totalPrice: result.total_price,
+    totalCount: result.total_count,
+    totalDeposit: result.total_deposit,
+    totalSavings: result.total_savings,
+    transactionExpiry: result.transaction_expiry,
+    coupon: result.coupon_code ? {
+      code: result.coupon_code.code,
+      valid: result.coupon_code.valid,
+      savings: result.coupon_code.savings ?? 0
+    } : null
+  };
+}
+function mapPaymentProfile(profile) {
+  return {
+    preferredPaymentOptionId: profile.preferred_payment_option_id,
+    storedOptions: (profile.stored_payment_options ?? []).map((option) => ({
+      id: option.id,
+      displayName: option.display_name,
+      account: option.account || null,
+      paymentMethod: option.payment_method,
+      iconUrl: option.icon_url
+    })),
+    addableMethods: (profile.payment_methods ?? []).filter(
+      (method) => method.visibility === "SHOWN" && ADDABLE_PAYMENT_METHODS.has(method.payment_method)
+    ).map((method) => ({
+      paymentMethod: method.payment_method,
+      displayName: method.display_name,
+      iconUrl: method.icon_url,
+      // The app stores a method with its first brand.
+      brand: method.brands[0]?.brand ?? null
+    }))
+  };
+}
+
+// vendor/picnic-web/src/app/api/cart/checkout/coupon/route.ts
+var OPTIONS = { route: "/api/cart/checkout/coupon", error: "Failed to set the coupon code." };
+function POST9(request) {
+  return handlePicnicRoute(request, OPTIONS, async (client) => {
+    const body = await readJsonBody(request);
+    return mapCheckoutStart(
+      await client.checkout.setCouponCode(requireText(body, "orderId"), requireText(body, "code"))
+    );
+  });
+}
+
+// vendor/picnic-web/src/app/api/cart/checkout/current/route.ts
+var route_exports10 = {};
+__export(route_exports10, {
+  POST: () => POST10
+});
+var OPTIONS2 = { route: "/api/cart/checkout/current", error: "Failed to load the checkout." };
+function POST10(request) {
+  return handlePicnicRoute(request, OPTIONS2, async (client) => {
+    const orderId = requireText(await readJsonBody(request), "orderId");
+    return mapCheckoutStart(await client.checkout.getCurrentCheckout(orderId));
+  });
+}
+
+// vendor/picnic-web/src/app/api/cart/checkout/initiate/route.ts
+var route_exports11 = {};
+__export(route_exports11, {
+  POST: () => POST11
+});
+async function POST11(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -9971,36 +10933,10 @@ async function POST8(request) {
 }
 
 // vendor/picnic-web/src/app/api/cart/checkout/payment-profile/route.ts
-var route_exports9 = {};
-__export(route_exports9, {
+var route_exports12 = {};
+__export(route_exports12, {
   GET: () => GET2
 });
-
-// vendor/picnic-web/src/lib/checkout/map-checkout.ts
-function mapCheckoutStart(result) {
-  return {
-    orderId: result.order_id,
-    totalPrice: result.total_price,
-    totalCount: result.total_count,
-    totalDeposit: result.total_deposit,
-    totalSavings: result.total_savings,
-    transactionExpiry: result.transaction_expiry
-  };
-}
-function mapPaymentProfile(profile) {
-  return {
-    preferredPaymentOptionId: profile.preferred_payment_option_id,
-    storedOptions: (profile.stored_payment_options ?? []).map((option) => ({
-      id: option.id,
-      displayName: option.display_name,
-      account: option.account || null,
-      paymentMethod: option.payment_method,
-      iconUrl: option.icon_url
-    }))
-  };
-}
-
-// vendor/picnic-web/src/app/api/cart/checkout/payment-profile/route.ts
 async function GET2(request) {
   const token = readAuthToken(request);
   if (!token) {
@@ -10029,9 +10965,9 @@ async function GET2(request) {
 }
 
 // vendor/picnic-web/src/app/api/cart/checkout/start/route.ts
-var route_exports10 = {};
-__export(route_exports10, {
-  POST: () => POST9
+var route_exports13 = {};
+__export(route_exports13, {
+  POST: () => POST12
 });
 
 // vendor/picnic-web/src/lib/checkout/checkout-issue.ts
@@ -10052,7 +10988,7 @@ function mapCheckoutIssue(error2) {
 }
 
 // vendor/picnic-web/src/app/api/cart/checkout/start/route.ts
-async function POST9(request) {
+async function POST12(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -10099,8 +11035,8 @@ async function POST9(request) {
 }
 
 // vendor/picnic-web/src/app/api/cart/checkout/status/route.ts
-var route_exports11 = {};
-__export(route_exports11, {
+var route_exports14 = {};
+__export(route_exports14, {
   GET: () => GET3
 });
 async function GET3(request) {
@@ -10136,10 +11072,10 @@ async function GET3(request) {
 }
 
 // vendor/picnic-web/src/app/api/cart/delivery-slots/route.ts
-var route_exports12 = {};
-__export(route_exports12, {
+var route_exports15 = {};
+__export(route_exports15, {
   GET: () => GET4,
-  POST: () => POST10
+  POST: () => POST13
 });
 
 // vendor/picnic-web/src/lib/delivery/group-delivery-slots.ts
@@ -10208,7 +11144,7 @@ async function GET4(request) {
     );
   }
 }
-async function POST10(request) {
+async function POST13(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -10249,8 +11185,8 @@ async function POST10(request) {
 }
 
 // vendor/picnic-web/src/app/api/cart/footer/route.ts
-var route_exports13 = {};
-__export(route_exports13, {
+var route_exports16 = {};
+__export(route_exports16, {
   GET: () => GET5
 });
 async function GET5(request) {
@@ -10281,8 +11217,8 @@ async function GET5(request) {
 }
 
 // vendor/picnic-web/src/app/api/categories/[categoryId]/products/route.ts
-var route_exports14 = {};
-__export(route_exports14, {
+var route_exports17 = {};
+__export(route_exports17, {
   GET: () => GET6
 });
 
@@ -10290,14 +11226,22 @@ __export(route_exports14, {
 var PROMOTIONS_PREFIX = "promotions-";
 function mapSubcategories(subcategories) {
   return subcategories.links.flatMap((link) => {
-    const imageId = link.imageId ?? "";
-    if (link.target.type === "products")
-      return [{ id: link.target.categoryId, name: link.name, imageId }];
-    if (link.target.type === "promotions") {
-      return [{ id: `${PROMOTIONS_PREFIX}${link.target.categoryId}`, name: link.name, imageId }];
-    }
-    return [];
+    const href = categoryHref(subcategories.categoryId, link.target);
+    return href ? [{ href, name: link.name, imageId: link.imageId ?? "" }] : [];
   });
+}
+function categoryHref(parentId, target) {
+  const parentPath = `/categories/${encodeURIComponent(parentId)}`;
+  switch (target.type) {
+    case "subcategories":
+      return `/categories/${encodeURIComponent(target.categoryId)}`;
+    case "products":
+      return `${parentPath}/${encodeURIComponent(target.categoryId)}`;
+    case "promotions":
+      return `${parentPath}/${encodeURIComponent(PROMOTIONS_PREFIX + target.categoryId)}`;
+    case "page":
+      return null;
+  }
 }
 
 // vendor/picnic-web/src/lib/product/map-product-tile.ts
@@ -10430,8 +11374,8 @@ async function GET6(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/categories/[categoryId]/subcategories/route.ts
-var route_exports15 = {};
-__export(route_exports15, {
+var route_exports18 = {};
+__export(route_exports18, {
   GET: () => GET7
 });
 async function GET7(request, { params }) {
@@ -10470,8 +11414,8 @@ async function GET7(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/cookbook/route.ts
-var route_exports16 = {};
-__export(route_exports16, {
+var route_exports19 = {};
+__export(route_exports19, {
   GET: () => GET8
 });
 
@@ -10816,8 +11760,8 @@ async function GET8(request) {
 }
 
 // vendor/picnic-web/src/app/api/cookbook/counts/route.ts
-var route_exports17 = {};
-__export(route_exports17, {
+var route_exports20 = {};
+__export(route_exports20, {
   GET: () => GET9
 });
 import crypto from "node:crypto";
@@ -10876,8 +11820,8 @@ async function GET9(request) {
 }
 
 // vendor/picnic-web/src/app/api/cookbook/search/route.ts
-var route_exports18 = {};
-__export(route_exports18, {
+var route_exports21 = {};
+__export(route_exports21, {
   GET: () => GET10
 });
 async function GET10(request) {
@@ -10914,8 +11858,8 @@ async function GET10(request) {
 }
 
 // vendor/picnic-web/src/app/api/deliveries/route.ts
-var route_exports19 = {};
-__export(route_exports19, {
+var route_exports22 = {};
+__export(route_exports22, {
   GET: () => GET11
 });
 
@@ -10966,8 +11910,8 @@ async function GET11(request) {
 }
 
 // vendor/picnic-web/src/app/api/deliveries/[deliveryId]/route.ts
-var route_exports20 = {};
-__export(route_exports20, {
+var route_exports23 = {};
+__export(route_exports23, {
   GET: () => GET12
 });
 
@@ -11072,11 +12016,11 @@ async function GET12(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/deliveries/[deliveryId]/cancel/route.ts
-var route_exports21 = {};
-__export(route_exports21, {
-  POST: () => POST11
+var route_exports24 = {};
+__export(route_exports24, {
+  POST: () => POST14
 });
-async function POST11(request, { params }) {
+async function POST14(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11109,11 +12053,11 @@ async function POST11(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/deliveries/[deliveryId]/invoice/route.ts
-var route_exports22 = {};
-__export(route_exports22, {
-  POST: () => POST12
+var route_exports25 = {};
+__export(route_exports25, {
+  POST: () => POST15
 });
-async function POST12(request, { params }) {
+async function POST15(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11145,12 +12089,121 @@ async function POST12(request, { params }) {
   }
 }
 
-// vendor/picnic-web/src/app/api/deliveries/[deliveryId]/position/route.ts
-var route_exports23 = {};
-__export(route_exports23, {
+// vendor/picnic-web/src/app/api/deliveries/[deliveryId]/issue/route.ts
+var route_exports26 = {};
+__export(route_exports26, {
+  POST: () => POST16
+});
+
+// vendor/picnic-web/src/lib/delivery/map-issue.ts
+var RESOLUTIONS = ["FREE_IN_BASKET", "REFUND", "REPORT", "FORCED_REPORT"];
+function parseIssue(raw, resolution) {
+  const input = raw;
+  if (!Array.isArray(input?.articles) || !input.articles.every(isReportedArticle)) {
+    throw new BadRequestError("Invalid issue");
+  }
+  return {
+    articles: input.articles.map(toArticleIssue),
+    ...typeof input.text === "string" && input.text.trim() && { text: input.text.trim() },
+    ...resolution && { desired_resolution: resolution },
+    ...input.articles.length === 0 && { reason: input.reason ?? "UNKNOWN" }
+  };
+}
+function parseResolution(value) {
+  if (!RESOLUTIONS.includes(value)) throw new BadRequestError("Invalid resolution");
+  return value;
+}
+function isReportedArticle(article) {
+  return typeof article?.articleId === "string" && Number.isInteger(article.quantity) && (article.type === "NOT_PRESENT" || article.type === "LOW_QUALITY") && Array.isArray(article.classificationIds);
+}
+function toArticleIssue(article) {
+  return {
+    article_id: article.articleId,
+    quantity: article.quantity,
+    issue_type: article.type,
+    reason: article.type,
+    article_feedback_classification_ids: article.classificationIds,
+    feedback_comment: article.comment?.trim() || null
+  };
+}
+
+// vendor/picnic-web/src/app/api/deliveries/[deliveryId]/issue/route.ts
+var OPTIONS3 = {
+  route: "/api/deliveries/[deliveryId]/issue",
+  error: "Failed to report the problem."
+};
+function POST16(request, { params }) {
+  return handlePicnicRoute(request, OPTIONS3, async (client) => {
+    const { deliveryId } = await params;
+    const form = await request.formData().catch(() => {
+      throw new BadRequestError("Invalid request body");
+    });
+    const issue = parseIssue(parseJson(form.get("issue")), parseResolution(form.get("resolution")));
+    const { report_id: reportId } = await client.delivery.reportDeliveryIssue(deliveryId, issue);
+    const uploads = issue.articles.flatMap(({ article_id: articleId }) => {
+      const photos = form.getAll(`photos:${articleId}`).filter((photo) => photo instanceof File);
+      return photos.length === 0 ? [] : [
+        client.delivery.uploadDeliveryIssueImages(
+          deliveryId,
+          reportId,
+          articleId,
+          photos.map((photo) => ({ data: photo, filename: photo.name }))
+        )
+      ];
+    });
+    const results = await Promise.allSettled(uploads);
+    return { photosFailed: results.some((result) => result.status === "rejected") };
+  });
+}
+function parseJson(value) {
+  try {
+    return JSON.parse(String(value));
+  } catch {
+    throw new BadRequestError("Invalid issue");
+  }
+}
+
+// vendor/picnic-web/src/app/api/deliveries/[deliveryId]/issue/classifications/route.ts
+var route_exports27 = {};
+__export(route_exports27, {
   GET: () => GET13
 });
-async function GET13(request, { params }) {
+var OPTIONS4 = {
+  route: "/api/deliveries/[deliveryId]/issue/classifications",
+  error: "Failed to load what can be wrong."
+};
+function GET13(request) {
+  return handlePicnicRoute(request, OPTIONS4, async (client) => {
+    const articleId = request.nextUrl.searchParams.get("articleId");
+    if (!articleId) throw new BadRequestError("articleId is required");
+    const result = await client.delivery.getArticleFeedbackClassifications(articleId);
+    return { classifications: result.article_feedback_classifications };
+  });
+}
+
+// vendor/picnic-web/src/app/api/deliveries/[deliveryId]/issue/resolutions/route.ts
+var route_exports28 = {};
+__export(route_exports28, {
+  POST: () => POST17
+});
+var OPTIONS5 = {
+  route: "/api/deliveries/[deliveryId]/issue/resolutions",
+  error: "Failed to load the solutions."
+};
+function POST17(request, { params }) {
+  return handlePicnicRoute(request, OPTIONS5, async (client) => {
+    const issue = parseIssue(await readJsonBody(request));
+    const { deliveryId } = await params;
+    return { resolutions: await client.delivery.getIssueResolutionOptions(deliveryId, issue) };
+  });
+}
+
+// vendor/picnic-web/src/app/api/deliveries/[deliveryId]/position/route.ts
+var route_exports29 = {};
+__export(route_exports29, {
+  GET: () => GET14
+});
+async function GET14(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11183,11 +12236,11 @@ async function GET13(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/deliveries/[deliveryId]/rating/route.ts
-var route_exports24 = {};
-__export(route_exports24, {
-  POST: () => POST13
+var route_exports30 = {};
+__export(route_exports30, {
+  POST: () => POST18
 });
-async function POST13(request, { params }) {
+async function POST18(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11234,13 +12287,13 @@ async function POST13(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/deliveries/[deliveryId]/tracking/route.ts
-var route_exports25 = {};
-__export(route_exports25, {
-  GET: () => GET14
+var route_exports31 = {};
+__export(route_exports31, {
+  GET: () => GET15
 });
 var MAX_KNOWN_ROUTES = 200;
 var knownRoutes = /* @__PURE__ */ new Map();
-async function GET14(request, { params }) {
+async function GET15(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11281,11 +12334,11 @@ async function GET14(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/favorites/route.ts
-var route_exports26 = {};
-__export(route_exports26, {
-  GET: () => GET15
+var route_exports32 = {};
+__export(route_exports32, {
+  GET: () => GET16
 });
-async function GET15(request) {
+async function GET16(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11315,11 +12368,11 @@ async function GET15(request) {
 }
 
 // vendor/picnic-web/src/app/api/favorites/[aisleId]/route.ts
-var route_exports27 = {};
-__export(route_exports27, {
-  GET: () => GET16
+var route_exports33 = {};
+__export(route_exports33, {
+  GET: () => GET17
 });
-async function GET16(request, { params }) {
+async function GET17(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11350,11 +12403,11 @@ async function GET16(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/home/route.ts
-var route_exports28 = {};
-__export(route_exports28, {
-  GET: () => GET17
+var route_exports34 = {};
+__export(route_exports34, {
+  GET: () => GET18
 });
-async function GET17(request) {
+async function GET18(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11383,9 +12436,9 @@ async function GET17(request) {
 }
 
 // vendor/picnic-web/src/app/api/meal-plan/search/route.ts
-var route_exports29 = {};
-__export(route_exports29, {
-  POST: () => POST14
+var route_exports35 = {};
+__export(route_exports35, {
+  POST: () => POST19
 });
 
 // vendor/picnic-web/src/lib/meal-plan/package-fraction.ts
@@ -11663,7 +12716,7 @@ async function fetchLightweight(client, id, portions) {
     return null;
   }
 }
-async function POST14(request) {
+async function POST19(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11732,13 +12785,13 @@ async function POST14(request) {
 }
 
 // vendor/picnic-web/src/app/api/meal-plan/shopping-list/route.ts
-var route_exports30 = {};
-__export(route_exports30, {
-  POST: () => POST15
+var route_exports36 = {};
+__export(route_exports36, {
+  POST: () => POST20
 });
 var RECIPE_ID_RE2 = /^[0-9a-f]{24}$/;
 var MAX_RECIPES = 30;
-async function POST15(request) {
+async function POST20(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -11821,11 +12874,11 @@ async function POST15(request) {
 }
 
 // vendor/picnic-web/src/app/api/pages/products/route.ts
-var route_exports31 = {};
-__export(route_exports31, {
-  GET: () => GET18
+var route_exports37 = {};
+__export(route_exports37, {
+  GET: () => GET19
 });
-async function GET18(request) {
+async function GET19(request) {
   const pageId = request.nextUrl.searchParams.get("pageId");
   if (!pageId) {
     return NextResponse.json({ error: "Missing pageId parameter" }, { status: 400 });
@@ -11870,9 +12923,10 @@ async function GET18(request) {
 }
 
 // vendor/picnic-web/src/app/api/parcels/route.ts
-var route_exports32 = {};
-__export(route_exports32, {
-  GET: () => GET19
+var route_exports38 = {};
+__export(route_exports38, {
+  GET: () => GET20,
+  POST: () => POST21
 });
 
 // vendor/picnic-web/src/lib/delivery/parse-parcels-page.ts
@@ -11881,6 +12935,9 @@ var SECTION_HEADER_PATTERN = /^parcel-item-header-\d+$/;
 var PARCEL_ROW_PATTERN = /^parcel-item-\d+-\d+$/;
 var PARCEL_ID_PATTERN = /[;,]parcel_id=([^,;&]+)/;
 var ROW_TITLE_SIZE = 16;
+var CARRIERS_PAGE_ID = "parcel-vendor-selection-page-root";
+var PAGE_ID_PATTERN = /store\/page;id=([\w-]+)/;
+var CARRIER_ID_PATTERN = /barcode-scanner;handler-id=(\w+)/;
 var DETAIL_HEADER_ID = "parcels-tracker-header";
 var DETAIL_TRACKER_ID = "parcel-tracker-view";
 var DETAIL_FOOTER_ID = "parcels-tracker-footer";
@@ -11904,7 +12961,27 @@ function parseParcelsPage(rawPage) {
       sections[sections.length - 1].parcels.push(row);
     }
   }
-  return { title, subtitle, sections };
+  const registerButton = findTouchables(rawPage).find(
+    (node) => findTarget(node)?.includes(CARRIERS_PAGE_ID)
+  );
+  const registerLabel = cleanMarkdown(collectMarkdowns(registerButton)[0] ?? "") || null;
+  return { title, subtitle, sections, registerLabel };
+}
+function parseCarriersPage(rawPage) {
+  const title = rawPage?.header?.title;
+  const carriers = findTouchables(rawPage).flatMap((card) => {
+    const pageId = PAGE_ID_PATTERN.exec(findTarget(card) ?? "")?.[1];
+    const [name, subtitle = ""] = collectMarkdowns(card).map(cleanMarkdown);
+    return pageId && name ? [{ pageId, name, subtitle, imageId: findImageId(card) }] : [];
+  });
+  return { title: readString(title) ?? "", carriers };
+}
+function parseCarrierId(rawPage) {
+  for (const node of findTouchables(rawPage)) {
+    const id = CARRIER_ID_PATTERN.exec(findTarget(node) ?? "")?.[1];
+    if (id) return id;
+  }
+  return null;
 }
 function parseParcelDetailPage(rawPage) {
   const header = findNodeById(rawPage, DETAIL_HEADER_ID);
@@ -12009,6 +13086,23 @@ function findCopyAction(node) {
   }
   return null;
 }
+function findTouchables(node, out = []) {
+  if (typeof node !== "object" || node === null) return out;
+  const record = node;
+  if (record.type === "TOUCHABLE" && record.onPress) out.push(record);
+  else for (const value of Object.values(record)) findTouchables(value, out);
+  return out;
+}
+function findImageId(node) {
+  if (typeof node !== "object" || node === null) return null;
+  const record = node;
+  if (record.type === "IMAGE") return readString(record.source?.id);
+  for (const value of Object.values(record)) {
+    const id = findImageId(value);
+    if (id) return id;
+  }
+  return null;
+}
 function collectRichTexts(node, out = []) {
   if (typeof node !== "object" || node === null) return out;
   if (Array.isArray(node)) {
@@ -12040,7 +13134,7 @@ function readString(value) {
 
 // vendor/picnic-web/src/app/api/parcels/route.ts
 var PARCELS_PAGE_ID = "parcels-overview-page-root";
-async function GET19(request) {
+async function GET20(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -12067,14 +13161,35 @@ async function GET19(request) {
     );
   }
 }
+var REJECTIONS = {
+  PARCEL_BARCODE_REJECTED: "rejected",
+  PARCEL_ALREADY_PICKED_UP: "picked_up",
+  INVALID_BARCODE_SCANNED: "invalid"
+};
+function POST21(request) {
+  const options = { route: "/api/parcels", error: "Failed to register the parcel." };
+  return handlePicnicRoute(request, options, async (client) => {
+    const body = await readJsonBody(request);
+    const barcode = requireText(body, "barcode").replace(/\s/g, "");
+    const carrierId = requireText(body, "carrierId");
+    try {
+      await client.delivery.registerParcel(barcode, carrierId);
+      return { result: "registered" };
+    } catch (error2) {
+      const rejection = isPicnicApiError(error2) && error2.code ? REJECTIONS[error2.code] : void 0;
+      if (!rejection) throw error2;
+      return { result: rejection };
+    }
+  });
+}
 
 // vendor/picnic-web/src/app/api/parcels/[parcelId]/route.ts
-var route_exports33 = {};
-__export(route_exports33, {
-  GET: () => GET20
+var route_exports39 = {};
+__export(route_exports39, {
+  GET: () => GET21
 });
 var PARCEL_TRACKING_PAGE_ID = "parcel-tracking-page-root";
-async function GET20(request, { params }) {
+async function GET21(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -12106,10 +13221,29 @@ async function GET20(request, { params }) {
   }
 }
 
+// vendor/picnic-web/src/app/api/parcels/carriers/route.ts
+var route_exports40 = {};
+__export(route_exports40, {
+  GET: () => GET22
+});
+var OPTIONS6 = { route: "/api/parcels/carriers", error: "Failed to load the carriers." };
+function GET22(request) {
+  return handlePicnicRoute(request, OPTIONS6, async (client) => {
+    const { title, carriers } = parseCarriersPage(await getFusionPage(client, CARRIERS_PAGE_ID));
+    const withIds = await Promise.all(
+      carriers.map(async ({ pageId, ...carrier }) => {
+        const id = parseCarrierId(await getFusionPage(client, pageId));
+        return id ? [{ ...carrier, id }] : [];
+      })
+    );
+    return { title, carriers: withIds.flat() };
+  });
+}
+
 // vendor/picnic-web/src/app/api/product/[id]/route.ts
-var route_exports34 = {};
-__export(route_exports34, {
-  GET: () => GET21
+var route_exports41 = {};
+__export(route_exports41, {
+  GET: () => GET23
 });
 
 // vendor/picnic-web/src/lib/product/map-product-details.ts
@@ -12160,7 +13294,7 @@ function mapProductDetails(product) {
 }
 
 // vendor/picnic-web/src/app/api/product/[id]/route.ts
-async function GET21(request, { params }) {
+async function GET23(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -12197,11 +13331,11 @@ async function GET21(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/product/[id]/alternatives/route.ts
-var route_exports35 = {};
-__export(route_exports35, {
-  GET: () => GET22
+var route_exports42 = {};
+__export(route_exports42, {
+  GET: () => GET24
 });
-async function GET22(request, { params }) {
+async function GET24(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -12247,11 +13381,11 @@ async function GET22(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/promotions/route.ts
-var route_exports36 = {};
-__export(route_exports36, {
-  GET: () => GET23
+var route_exports43 = {};
+__export(route_exports43, {
+  GET: () => GET25
 });
-async function GET23(request) {
+async function GET25(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -12281,11 +13415,11 @@ async function GET23(request) {
 }
 
 // vendor/picnic-web/src/app/api/promotions/[groupId]/route.ts
-var route_exports37 = {};
-__export(route_exports37, {
-  GET: () => GET24
+var route_exports44 = {};
+__export(route_exports44, {
+  GET: () => GET26
 });
-async function GET24(request, { params }) {
+async function GET26(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -12316,12 +13450,12 @@ async function GET24(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/recipe/[id]/route.ts
-var route_exports38 = {};
-__export(route_exports38, {
-  GET: () => GET25
+var route_exports45 = {};
+__export(route_exports45, {
+  GET: () => GET27
 });
 var RECIPE_ID_RE3 = /^[0-9a-f]{24}$/;
-async function GET25(request, { params }) {
+async function GET27(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 });
@@ -12350,12 +13484,12 @@ async function GET25(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/recipe/[id]/add-to-cart/route.ts
-var route_exports39 = {};
-__export(route_exports39, {
-  POST: () => POST16
+var route_exports46 = {};
+__export(route_exports46, {
+  POST: () => POST22
 });
 var RECIPE_ID_RE4 = /^[0-9a-f]{24}$/;
-async function POST16(request, { params }) {
+async function POST22(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 });
@@ -12402,10 +13536,10 @@ async function POST16(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/recipe/[id]/ingredient/[ingredientId]/route.ts
-var route_exports40 = {};
-__export(route_exports40, {
-  GET: () => GET26,
-  POST: () => POST17
+var route_exports47 = {};
+__export(route_exports47, {
+  GET: () => GET28,
+  POST: () => POST23
 });
 
 // vendor/picnic-web/src/lib/recipe/map-ingredient-editor.ts
@@ -12455,7 +13589,7 @@ function validate(request, id, ingredientId) {
   }
   return { token };
 }
-async function GET26(request, { params }) {
+async function GET28(request, { params }) {
   const { id, ingredientId } = await params;
   const checked = validate(request, id, ingredientId);
   if ("error" in checked) return checked.error;
@@ -12481,7 +13615,7 @@ function resolveSwapType(parsed, selectedIds) {
   if (isWithinSameComponent) return "WITHIN_SELLING_GROUP_COMPONENT";
   return selectedIds.some((selectedId) => suggestedIds.includes(selectedId)) ? "POPULAR_SELECTION" : "SEARCH_SELECTION";
 }
-async function POST17(request, { params }) {
+async function POST23(request, { params }) {
   const { id, ingredientId } = await params;
   const checked = validate(request, id, ingredientId);
   if ("error" in checked) return checked.error;
@@ -12538,12 +13672,12 @@ async function POST17(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/recipe/[id]/save/route.ts
-var route_exports41 = {};
-__export(route_exports41, {
-  POST: () => POST18
+var route_exports48 = {};
+__export(route_exports48, {
+  POST: () => POST24
 });
 var RECIPE_ID_RE6 = /^[0-9a-f]{24}$/;
-async function POST18(request, { params }) {
+async function POST24(request, { params }) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -12586,11 +13720,11 @@ async function POST18(request, { params }) {
 }
 
 // vendor/picnic-web/src/app/api/recipe/saved/route.ts
-var route_exports42 = {};
-__export(route_exports42, {
-  GET: () => GET27
+var route_exports49 = {};
+__export(route_exports49, {
+  GET: () => GET29
 });
-async function GET27(request) {
+async function GET29(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -12615,49 +13749,12 @@ async function GET27(request) {
   }
 }
 
-// vendor/picnic-web/src/app/api/rsc-pages/route.ts
-var route_exports43 = {};
-__export(route_exports43, {
-  GET: () => GET28
-});
-async function GET28(request) {
-  const token = readAuthToken(request);
-  if (!token) {
-    return NextResponse.json(
-      { error: "Authentication required", code: "TOKEN_EXPIRED" },
-      { status: 401 }
-    );
-  }
-  const pageId = request.nextUrl.searchParams.get("pageId");
-  if (!pageId) {
-    return NextResponse.json({ error: "Missing pageId" }, { status: 400 });
-  }
-  const countryCode = readCountryCode(request);
-  try {
-    const client = buildPicnicClient(token, countryCode);
-    return NextResponse.json(await getRscPageContent(client, pageId));
-  } catch (error2) {
-    if (isApiAuthError(error2)) {
-      return NextResponse.json(
-        { error: "Your token has expired", code: "TOKEN_EXPIRED" },
-        { status: 401 }
-      );
-    }
-    const message = error2 instanceof Error ? error2.message : "Unknown error occurred";
-    console.error("[/api/rsc-pages] Failed to fetch page:", message);
-    return NextResponse.json(
-      { error: "Failed to load the page. Please try again later." },
-      { status: 502 }
-    );
-  }
-}
-
 // vendor/picnic-web/src/app/api/search/route.ts
-var route_exports44 = {};
-__export(route_exports44, {
-  GET: () => GET29
+var route_exports50 = {};
+__export(route_exports50, {
+  GET: () => GET30
 });
-async function GET29(request) {
+async function GET30(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -12691,12 +13788,27 @@ async function GET29(request) {
   }
 }
 
-// vendor/picnic-web/src/app/api/suggestions/route.ts
-var route_exports45 = {};
-__export(route_exports45, {
-  GET: () => GET30
+// vendor/picnic-web/src/app/api/search/landing/route.ts
+var route_exports51 = {};
+__export(route_exports51, {
+  GET: () => GET31
 });
-async function GET30(request) {
+var CATEGORY_TREE_PAGE_ID = "category-tree-root";
+var OPTIONS7 = { route: "/api/search/landing", error: "Failed to load the search page." };
+function GET31(request) {
+  return handlePicnicRoute(request, OPTIONS7, async (client) => {
+    const cmfPage = await client.catalog.getSearchLanding();
+    if (cmfPage) return { format: "cmf", page: cmfPage };
+    return { format: "rsc", page: await getRscPageContent(client, CATEGORY_TREE_PAGE_ID) };
+  });
+}
+
+// vendor/picnic-web/src/app/api/suggestions/route.ts
+var route_exports52 = {};
+__export(route_exports52, {
+  GET: () => GET32
+});
+async function GET32(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -12731,10 +13843,178 @@ async function GET30(request) {
   }
 }
 
+// vendor/picnic-web/src/app/api/user/address-details/route.ts
+var route_exports53 = {};
+__export(route_exports53, {
+  GET: () => GET33,
+  PUT: () => PUT
+});
+
+// vendor/picnic-web/src/lib/core/user-types.ts
+var ACCESS_CODE_TYPES = {
+  HOUSE: ["HOUSE"],
+  APARTMENT: ["GATE", "FIRST_DOOR", "SECOND_DOOR", "ELEVATOR"]
+};
+
+// vendor/picnic-web/src/lib/user/address-details.ts
+function mapAddressDetails(raw) {
+  const details = raw?.address_specification;
+  return {
+    buildingType: details?.building_type === "APARTMENT" ? "APARTMENT" : "HOUSE",
+    buildingName: details?.building_identifier ?? "",
+    floor: details?.floor ?? null,
+    apartmentNumber: details?.apartment_number ?? "",
+    elevator: details?.elevator ?? null,
+    intercom: details?.intercom ?? "",
+    accessCodes: Object.fromEntries(
+      (details?.access_codes ?? []).map(({ type, code }) => [type, code])
+    ),
+    instruction: details?.front_door_guidance ?? ""
+  };
+}
+function toSpecificationInput(addressId, details, current) {
+  const isApartment = details.buildingType === "APARTMENT";
+  const codeTypes = isApartment ? ACCESS_CODE_TYPES.APARTMENT : ACCESS_CODE_TYPES.HOUSE;
+  return {
+    address_id: addressId,
+    delivery_instruction: current?.delivery_instruction ?? null,
+    address_specification: {
+      ...current?.address_specification,
+      building_type: details.buildingType,
+      building_identifier: isApartment ? textOrNull(details.buildingName) : null,
+      floor: isApartment ? details.floor : null,
+      apartment_number: isApartment ? textOrNull(details.apartmentNumber) : null,
+      elevator: isApartment ? details.elevator : false,
+      intercom: textOrNull(details.intercom),
+      access_codes: codeTypes.flatMap((type) => {
+        const code = textOrNull(details.accessCodes[type]);
+        return code ? [{ type, code }] : [];
+      }),
+      front_door_guidance: textOrNull(details.instruction)
+    }
+  };
+}
+function parseAddressDetails(body) {
+  const { buildingType, floor, elevator, accessCodes } = body;
+  if (buildingType !== "HOUSE" && buildingType !== "APARTMENT") {
+    throw new BadRequestError("buildingType must be HOUSE or APARTMENT");
+  }
+  const text3 = (key) => typeof body[key] === "string" ? body[key] : "";
+  return {
+    buildingType,
+    buildingName: text3("buildingName"),
+    floor: Number.isInteger(floor) ? floor : null,
+    apartmentNumber: text3("apartmentNumber"),
+    elevator: typeof elevator === "boolean" ? elevator : null,
+    intercom: text3("intercom"),
+    accessCodes: typeof accessCodes === "object" && accessCodes !== null ? accessCodes : {},
+    instruction: text3("instruction")
+  };
+}
+function textOrNull(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+// vendor/picnic-web/src/app/api/user/address-details/route.ts
+var ROUTE = "/api/user/address-details";
+function GET33(request) {
+  const options = { route: ROUTE, error: "Failed to load the address details." };
+  return handlePicnicRoute(request, options, async (client) => {
+    const [{ current }, fields] = await Promise.all([
+      loadSpecification(client),
+      client.user.getAddressSpecificationFields()
+    ]);
+    return { details: mapAddressDetails(current), fields };
+  });
+}
+function PUT(request) {
+  const options = { route: ROUTE, error: "Failed to save the address details." };
+  return handlePicnicRoute(request, options, async (client) => {
+    const details = parseAddressDetails(await readJsonBody(request));
+    const { addressId, current } = await loadSpecification(client);
+    await client.user.setAddressSpecification(toSpecificationInput(addressId, details, current));
+  });
+}
+async function loadSpecification(client) {
+  const addressId = (await client.user.getUser()).address.id;
+  if (!addressId) throw new Error("The user has no address");
+  const specifications = await client.user.getAddressSpecifications(addressId);
+  return { addressId, current: specifications.find((s) => s.address_id === addressId) };
+}
+
+// vendor/picnic-web/src/app/api/user/avatar/route.ts
+var route_exports54 = {};
+__export(route_exports54, {
+  DELETE: () => DELETE2,
+  GET: () => GET34,
+  PUT: () => PUT2
+});
+var ROUTE2 = "/api/user/avatar";
+function GET34(request) {
+  const options = { route: ROUTE2, error: "Failed to load the avatars." };
+  return handlePicnicRoute(request, options, async (client) => {
+    const [current, avatars] = await Promise.all([
+      client.user.getAvatar(),
+      client.user.getAvatarOptions()
+    ]);
+    return {
+      currentUrl: current.image_url,
+      isDefault: current.type === "DEFAULT",
+      options: avatars.map((avatar) => ({
+        id: avatar.image_id,
+        name: avatar.name,
+        url: avatar.image_url
+      }))
+    };
+  });
+}
+function PUT2(request) {
+  const options = { route: ROUTE2, error: "Failed to change the avatar." };
+  return handlePicnicRoute(
+    request,
+    options,
+    async (client) => client.user.setAvatar(requireText(await readJsonBody(request), "imageId"))
+  );
+}
+function DELETE2(request) {
+  const options = { route: ROUTE2, error: "Failed to remove the avatar." };
+  return handlePicnicRoute(request, options, (client) => client.user.deleteAvatar());
+}
+
+// vendor/picnic-web/src/app/api/user/email/route.ts
+var route_exports55 = {};
+__export(route_exports55, {
+  GET: () => GET35,
+  PUT: () => PUT3
+});
+var ROUTE3 = "/api/user/email";
+function GET35(request) {
+  const options = { route: ROUTE3, error: "Failed to load the email address." };
+  return handlePicnicRoute(request, options, async (client) => ({
+    email: (await client.user.getUser()).contact_email
+  }));
+}
+function PUT3(request) {
+  const options = { route: ROUTE3, error: "Failed to change the email address." };
+  return handlePicnicRoute(request, options, async (client) => {
+    const body = await readJsonBody(request);
+    const newEmail = requireText(body, "newEmail");
+    requireText(body, "password");
+    const { contact_email: email } = await client.user.getUser();
+    try {
+      await client.auth.changeEmail({ email, newEmail, password: String(body.password) });
+      return { wrongPassword: false };
+    } catch (error2) {
+      if (isPicnicApiError(error2) && error2.status === 401) return { wrongPassword: true };
+      throw error2;
+    }
+  });
+}
+
 // vendor/picnic-web/src/app/api/user/profile/route.ts
-var route_exports46 = {};
-__export(route_exports46, {
-  GET: () => GET31
+var route_exports56 = {};
+__export(route_exports56, {
+  GET: () => GET36
 });
 
 // vendor/picnic-web/src/lib/user/map-profile.ts
@@ -12753,7 +14033,7 @@ function mapProfile(profile) {
 }
 
 // vendor/picnic-web/src/app/api/user/profile/route.ts
-async function GET31(request) {
+async function GET36(request) {
   const token = readAuthToken(request);
   if (!token) {
     return NextResponse.json(
@@ -12782,53 +14062,78 @@ async function GET31(request) {
 
 // src/server/routes.generated.ts
 var VENDORED_ROUTES = [
-  { path: "auth/login", methods: ["POST"], module: route_exports },
-  { path: "auth/login-credentials", methods: ["POST"], module: route_exports2 },
-  { path: "auth/logout", methods: ["POST"], module: route_exports3 },
-  { path: "auth/verify-2fa", methods: ["POST"], module: route_exports4 },
-  { path: "cart", methods: ["GET", "DELETE", "POST"], module: route_exports5 },
-  { path: "cart/checkout/cancel", methods: ["POST"], module: route_exports6 },
-  { path: "cart/checkout/confirm", methods: ["POST"], module: route_exports7 },
-  { path: "cart/checkout/initiate", methods: ["POST"], module: route_exports8 },
-  { path: "cart/checkout/payment-profile", methods: ["GET"], module: route_exports9 },
-  { path: "cart/checkout/start", methods: ["POST"], module: route_exports10 },
-  { path: "cart/checkout/status", methods: ["GET"], module: route_exports11 },
-  { path: "cart/delivery-slots", methods: ["GET", "POST"], module: route_exports12 },
-  { path: "cart/footer", methods: ["GET"], module: route_exports13 },
-  { path: "categories/[categoryId]/products", methods: ["GET"], module: route_exports14 },
-  { path: "categories/[categoryId]/subcategories", methods: ["GET"], module: route_exports15 },
-  { path: "cookbook", methods: ["GET"], module: route_exports16 },
-  { path: "cookbook/counts", methods: ["GET"], module: route_exports17 },
-  { path: "cookbook/search", methods: ["GET"], module: route_exports18 },
-  { path: "deliveries", methods: ["GET"], module: route_exports19 },
-  { path: "deliveries/[deliveryId]", methods: ["GET"], module: route_exports20 },
-  { path: "deliveries/[deliveryId]/cancel", methods: ["POST"], module: route_exports21 },
-  { path: "deliveries/[deliveryId]/invoice", methods: ["POST"], module: route_exports22 },
-  { path: "deliveries/[deliveryId]/position", methods: ["GET"], module: route_exports23 },
-  { path: "deliveries/[deliveryId]/rating", methods: ["POST"], module: route_exports24 },
-  { path: "deliveries/[deliveryId]/tracking", methods: ["GET"], module: route_exports25 },
-  { path: "favorites", methods: ["GET"], module: route_exports26 },
-  { path: "favorites/[aisleId]", methods: ["GET"], module: route_exports27 },
-  { path: "home", methods: ["GET"], module: route_exports28 },
-  { path: "meal-plan/search", methods: ["POST"], module: route_exports29 },
-  { path: "meal-plan/shopping-list", methods: ["POST"], module: route_exports30 },
-  { path: "pages/products", methods: ["GET"], module: route_exports31 },
-  { path: "parcels", methods: ["GET"], module: route_exports32 },
-  { path: "parcels/[parcelId]", methods: ["GET"], module: route_exports33 },
-  { path: "product/[id]", methods: ["GET"], module: route_exports34 },
-  { path: "product/[id]/alternatives", methods: ["GET"], module: route_exports35 },
-  { path: "promotions", methods: ["GET"], module: route_exports36 },
-  { path: "promotions/[groupId]", methods: ["GET"], module: route_exports37 },
-  { path: "recipe/[id]", methods: ["GET"], module: route_exports38 },
-  { path: "recipe/[id]/add-to-cart", methods: ["POST"], module: route_exports39 },
-  { path: "recipe/[id]/ingredient/[ingredientId]", methods: ["GET", "POST"], module: route_exports40 },
-  { path: "recipe/[id]/save", methods: ["POST"], module: route_exports41 },
-  { path: "recipe/saved", methods: ["GET"], module: route_exports42 },
-  { path: "rsc-pages", methods: ["GET"], module: route_exports43 },
-  { path: "search", methods: ["GET"], module: route_exports44 },
-  { path: "suggestions", methods: ["GET"], module: route_exports45 },
-  { path: "user/profile", methods: ["GET"], module: route_exports46 }
+  { path: "auth/forgot-password", methods: ["POST"], module: route_exports },
+  { path: "auth/login", methods: ["POST"], module: route_exports2 },
+  { path: "auth/login-credentials", methods: ["POST"], module: route_exports3 },
+  { path: "auth/logout", methods: ["POST"], module: route_exports4 },
+  { path: "auth/verify-2fa", methods: ["POST"], module: route_exports5 },
+  { path: "cart", methods: ["GET", "DELETE", "POST"], module: route_exports6 },
+  { path: "cart/checkout/cancel", methods: ["POST"], module: route_exports7 },
+  { path: "cart/checkout/confirm", methods: ["POST"], module: route_exports8 },
+  { path: "cart/checkout/coupon", methods: ["POST"], module: route_exports9 },
+  { path: "cart/checkout/current", methods: ["POST"], module: route_exports10 },
+  { path: "cart/checkout/initiate", methods: ["POST"], module: route_exports11 },
+  { path: "cart/checkout/payment-profile", methods: ["GET"], module: route_exports12 },
+  { path: "cart/checkout/start", methods: ["POST"], module: route_exports13 },
+  { path: "cart/checkout/status", methods: ["GET"], module: route_exports14 },
+  { path: "cart/delivery-slots", methods: ["GET", "POST"], module: route_exports15 },
+  { path: "cart/footer", methods: ["GET"], module: route_exports16 },
+  { path: "categories/[categoryId]/products", methods: ["GET"], module: route_exports17 },
+  { path: "categories/[categoryId]/subcategories", methods: ["GET"], module: route_exports18 },
+  { path: "cookbook", methods: ["GET"], module: route_exports19 },
+  { path: "cookbook/counts", methods: ["GET"], module: route_exports20 },
+  { path: "cookbook/search", methods: ["GET"], module: route_exports21 },
+  { path: "deliveries", methods: ["GET"], module: route_exports22 },
+  { path: "deliveries/[deliveryId]", methods: ["GET"], module: route_exports23 },
+  { path: "deliveries/[deliveryId]/cancel", methods: ["POST"], module: route_exports24 },
+  { path: "deliveries/[deliveryId]/invoice", methods: ["POST"], module: route_exports25 },
+  { path: "deliveries/[deliveryId]/issue", methods: ["POST"], module: route_exports26 },
+  { path: "deliveries/[deliveryId]/issue/classifications", methods: ["GET"], module: route_exports27 },
+  { path: "deliveries/[deliveryId]/issue/resolutions", methods: ["POST"], module: route_exports28 },
+  { path: "deliveries/[deliveryId]/position", methods: ["GET"], module: route_exports29 },
+  { path: "deliveries/[deliveryId]/rating", methods: ["POST"], module: route_exports30 },
+  { path: "deliveries/[deliveryId]/tracking", methods: ["GET"], module: route_exports31 },
+  { path: "favorites", methods: ["GET"], module: route_exports32 },
+  { path: "favorites/[aisleId]", methods: ["GET"], module: route_exports33 },
+  { path: "home", methods: ["GET"], module: route_exports34 },
+  { path: "meal-plan/search", methods: ["POST"], module: route_exports35 },
+  { path: "meal-plan/shopping-list", methods: ["POST"], module: route_exports36 },
+  { path: "pages/products", methods: ["GET"], module: route_exports37 },
+  { path: "parcels", methods: ["GET", "POST"], module: route_exports38 },
+  { path: "parcels/[parcelId]", methods: ["GET"], module: route_exports39 },
+  { path: "parcels/carriers", methods: ["GET"], module: route_exports40 },
+  { path: "product/[id]", methods: ["GET"], module: route_exports41 },
+  { path: "product/[id]/alternatives", methods: ["GET"], module: route_exports42 },
+  { path: "promotions", methods: ["GET"], module: route_exports43 },
+  { path: "promotions/[groupId]", methods: ["GET"], module: route_exports44 },
+  { path: "recipe/[id]", methods: ["GET"], module: route_exports45 },
+  { path: "recipe/[id]/add-to-cart", methods: ["POST"], module: route_exports46 },
+  { path: "recipe/[id]/ingredient/[ingredientId]", methods: ["GET", "POST"], module: route_exports47 },
+  { path: "recipe/[id]/save", methods: ["POST"], module: route_exports48 },
+  { path: "recipe/saved", methods: ["GET"], module: route_exports49 },
+  { path: "search", methods: ["GET"], module: route_exports50 },
+  { path: "search/landing", methods: ["GET"], module: route_exports51 },
+  { path: "suggestions", methods: ["GET"], module: route_exports52 },
+  { path: "user/address-details", methods: ["GET", "PUT"], module: route_exports53 },
+  { path: "user/avatar", methods: ["GET", "PUT", "DELETE"], module: route_exports54 },
+  { path: "user/email", methods: ["GET", "PUT"], module: route_exports55 },
+  { path: "user/profile", methods: ["GET"], module: route_exports56 }
 ];
+
+// src/server/desk-picnic-routes.ts
+var CATEGORY_TREE_PAGE_ID2 = "category-tree-root";
+var OPTIONS8 = { route: "/api/rsc-pages", error: "Failed to load the page. Please try again later." };
+var rscPages = {
+  GET(request) {
+    return handlePicnicRoute(request, OPTIONS8, async (client) => {
+      const pageId = request.nextUrl.searchParams.get("pageId");
+      if (pageId !== CATEGORY_TREE_PAGE_ID2) throw new BadRequestError(`pageId must be ${CATEGORY_TREE_PAGE_ID2}`);
+      return getRscPageContent(client, pageId);
+    });
+  }
+};
+var DESK_PICNIC_ROUTES = [{ path: "rsc-pages", methods: ["GET"], module: rscPages }];
+var SERVED_ROUTES = [...VENDORED_ROUTES, ...DESK_PICNIC_ROUTES];
 
 // src/server/main.ts
 var SHUTDOWN_GRACE_MS = 5e3;
@@ -12865,8 +14170,8 @@ function startDesk(env = process.env) {
     pictureCacheMb,
     allowedUsers,
     ingressOnly: env.INGRESS_ONLY === "1",
-    version: true ? "1.0.13" : "dev",
-    routes: VENDORED_ROUTES,
+    version: true ? "1.0.14" : "dev",
+    routes: SERVED_ROUTES,
     demo: demo ? demoShop() : void 0
   });
   const server = createServer(desk.handle);

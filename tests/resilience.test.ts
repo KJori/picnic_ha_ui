@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 
 import { installFetchTimeout } from "../src/server/fetch-timeout";
-import { VENDORED_ROUTES } from "../src/server/routes.generated";
+import { SERVED_ROUTES } from "../src/server/desk-picnic-routes";
 import { FAKE_SAFE_FETCH, FakePicnic, json, runDesk, signIn, type Running } from "./helpers";
 
 /** Answers Picnic might give one day, each for every request. */
@@ -44,13 +44,21 @@ const BODY = {
   portions: 2,
   ingredientId: "i1",
   selectedIds: ["s1"],
+  // The routes picnic-web 89badd9 added (coupon code, e-mail, avatar, parcel, address).
+  code: "WELKOM",
+  newEmail: "nieuw@example.com",
+  password: "test",
+  imageId: "i1",
+  barcode: "JVGL 0000",
+  carrierId: "POST_NL",
+  buildingType: "HOUSE",
 };
 
 const filled = (path: string) => path.replace(/\[[^\]]+\]/g, "x1");
 
 /** Every route the page can call, with a plausible request. */
 const CALLS: { method: string; path: string }[] = [
-  ...VENDORED_ROUTES.filter((r) => !r.path.startsWith("auth/")).flatMap((r) =>
+  ...SERVED_ROUTES.filter((r) => !r.path.startsWith("auth/")).flatMap((r) =>
     r.methods.map((method) => ({
       method,
       path:

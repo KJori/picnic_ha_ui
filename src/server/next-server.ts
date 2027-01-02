@@ -5,14 +5,15 @@
  * What the vendored routes touch (checked by tests/next-server.test.ts, which
  * scans vendor/ for any other use):
  *
- *   request.json(), request.nextUrl.searchParams, request.nextUrl.origin,
+ *   request.json(), request.formData(), request.nextUrl.searchParams, request.nextUrl.origin,
  *   request.cookies.get(name)?.value
  *   NextResponse.json(body, init?), new NextResponse(body, init?),
  *   response.cookies.set(name, value, options)
  *
  * Behaviour follows Next.js: NextResponse is a web Response; json() serialises
  * with JSON.stringify and sets content-type application/json; cookies.set adds
- * a Set-Cookie header.
+ * a Set-Cookie header; formData() reads a multipart or urlencoded body the way
+ * Request.formData() does, and rejects with a TypeError on any other body.
  */
 
 export type CookieOptions = {
@@ -69,7 +70,8 @@ export class NextURL extends URL {
 export type NextRequestInit = {
   method?: string;
   headers?: Record<string, string>;
-  body?: string | null;
+  /** Bytes as they came in (a multipart body may hold pictures), or text. */
+  body?: string | Uint8Array | null;
   cookies?: Record<string, string>;
   origin?: string;
 };
@@ -80,7 +82,7 @@ export class NextRequest {
   readonly nextUrl: NextURL;
   readonly headers: Headers;
   readonly cookies: RequestCookies;
-  #body: string | null;
+  #body: string | Uint8Array | null;
 
   constructor(url: string, init: NextRequestInit = {}) {
     this.method = (init.method ?? "GET").toUpperCase();
@@ -95,12 +97,21 @@ export class NextRequest {
   // Promise<any>, as in Request.json() and Next.js: the copied picnic-web routes are written against that.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   async json(): Promise<any> {
-    if (this.#body === null || this.#body === "") throw new SyntaxError("Unexpected end of JSON input");
-    return JSON.parse(this.#body);
+    const text = await this.text();
+    if (text === "") throw new SyntaxError("Unexpected end of JSON input");
+    return JSON.parse(text);
   }
 
   async text(): Promise<string> {
-    return this.#body ?? "";
+    if (this.#body === null) return "";
+    return typeof this.#body === "string" ? this.#body : new TextDecoder().decode(this.#body);
+  }
+
+  /** Like Request.formData(): parses the body by its content-type, rejecting with a TypeError. */
+  async formData(): Promise<FormData> {
+    // A web Request does the parsing; it only takes a body with a method that may have one.
+    const body = this.#body === null ? "" : typeof this.#body === "string" ? this.#body : new Uint8Array(this.#body);
+    return new Request(this.url, { method: "POST", headers: this.headers, body }).formData();
   }
 }
 

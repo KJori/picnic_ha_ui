@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { packs, packsPrice, recipePrice } from "../src/shared/recipe-price";
 import { demoShop } from "../src/server/demo/shop";
 import { Pictures, pictureType } from "../src/server/pictures";
+import { subcategoryOf } from "../src/ui/lib/categories";
 import { parseListLine } from "../src/ui/lib/list";
 import { paymentAddress } from "../src/ui/lib/payment";
 import type { RecipeIngredient } from "@/lib/core/types";
@@ -496,4 +497,17 @@ test("the demo's prices per kg, litre or piece are the ones picnic-api works out
   }
   assert.ok(priced > 20);
   assert.ok(PRODUCTS.some((p) => p.comparisonPrice?.lowestPrice), "a bundle has a cheaper price per unit from a quantity");
+});
+
+test("a category page's entries: tabs of the category, or links to another category", () => {
+  const item = (href: string) => ({ href, name: "x", imageId: "" });
+  assert.equal(subcategoryOf(item("/categories/21724/21746"), "21724"), "21746");
+  assert.equal(subcategoryOf(item("/categories/21724/promotions-21724"), "21724"), "promotions-21724");
+  assert.equal(subcategoryOf(item("/categories/a%20b/c%2Fd"), "a b"), "c/d");
+  // A store lists whole categories: those open their own page.
+  assert.equal(subcategoryOf(item("/categories/21728"), "store-1"), null);
+  assert.equal(subcategoryOf(item("/categories/other/21746"), "21724"), null);
+  assert.equal(subcategoryOf(item("/categories/21724/21746/x"), "21724"), null);
+  assert.equal(subcategoryOf(item("/recipes/21724/21746"), "21724"), null);
+  assert.equal(subcategoryOf(item("/categories/%E0/1"), "21724"), null);
 });

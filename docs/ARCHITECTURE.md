@@ -21,15 +21,19 @@ implementation that could drift.
 ## Running Next.js routes without Next.js
 
 The routes use a small part of `next/server`: `NextRequest.json()`,
-`nextUrl.searchParams`, `nextUrl.origin`, `cookies.get`, `NextResponse.json`,
-`new NextResponse` and `response.cookies.set`. `src/server/next-server.ts`
-provides exactly that, and `tests/next-server.test.ts` scans the vendored code
-so a route that starts using more fails the tests.
+`NextRequest.formData()`, `nextUrl.searchParams`, `nextUrl.origin`,
+`cookies.get`, `NextResponse.json`, `new NextResponse` and
+`response.cookies.set`. `src/server/next-server.ts` provides exactly that, and
+`tests/next-server.test.ts` scans the vendored code so a route that starts
+using more fails the tests. Request bodies stay bytes until a route reads
+them, so the photos of a multipart form arrive whole.
 
 `scripts/routes.mjs` writes `src/server/routes.generated.ts`, one entry per
-route file, with the routes left out on purpose (wallet, family, referral)
-listed in the script. `tests/routes.test.ts` checks the table against the
-folder.
+route file, with the routes left out on purpose (wallet and payment methods,
+tipping, family, referral) listed in the script. `tests/routes.test.ts` checks
+the table against the folder. `src/server/desk-picnic-routes.ts` adds the few
+Picnic routes of the desk's own, in the same form: the category tree, which
+picnic-web stopped serving on its own.
 
 ## The Picnic session
 
